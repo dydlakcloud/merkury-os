@@ -36,7 +36,11 @@ nav a:not(.on):hover { color: var(--fg); }
 .socbar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--fg); box-shadow: 0 0 10px #fff; transition: width 1.2s var(--ease); }
 
 /* 3D labels (CSS2DRenderer) */
-.tag { pointer-events: none; transform: translateY(-14px); text-align: center; white-space: nowrap; transition: opacity .5s; }
+.tag { pointer-events: none; transform: translateY(-14px); text-align: center; white-space: nowrap; opacity: 0; transition: opacity .35s; }
+.tag.show { opacity: 1; }
+.pin { pointer-events: none; width: 7px; height: 7px; border-radius: 50%; background: #6a6a6a; border: 1px solid rgba(255,255,255,.35); transition: background .4s, box-shadow .4s; }
+.pin.active { background: #fff; box-shadow: 0 0 10px #fff, 0 0 2px #fff; }
+.editbtn.on { color: #000; background: var(--fg); }
 .tag .n { font-size: 10px; font-weight: 600; letter-spacing: .22em; text-transform: uppercase; color: var(--dim); }
 .tag .val { font-size: 15px; font-weight: 500; color: var(--fg); text-shadow: 0 0 8px #000, 0 0 2px #000; }
 .tag.idle .val { color: var(--faint); }
@@ -77,7 +81,7 @@ nav a:not(.on):hover { color: var(--fg); }
 <header>
 	<div class="brand"><h1>POWER SYSTEM</h1></div>
 	<nav><a href="index.html">OVERVIEW</a><a class="on" href="van.html">VEHICLE</a></nav>
-	<button id="editBtn" class="editbtn">EDIT LAYOUT</button>
+	<span><button id="labelsBtn" class="editbtn" title="Show all labels">LABELS</button> <button id="editBtn" class="editbtn">EDIT LAYOUT</button></span>
 	<div class="pill"><span class="dot" id="dLink"></span>LINK</div>
 </header>
 
@@ -226,6 +230,8 @@ function buildItem(id, d) {
 		fill.position.y = -h / 2; rot.add(fill); item.fill = fill;
 	}
 	item.tag = makeTag(d.name); item.tag.obj.position.set(0, Math.max(w, h, dp) / 2 + 0.05, 0); group.add(item.tag.obj);
+	const pinEl = document.createElement("div"); pinEl.className = "pin";   // always-visible status dot
+	item.pin = { obj: new CSS2DObject(pinEl), el: pinEl }; group.add(item.pin.obj);
 	van.add(group);
 	return item;
 }
@@ -271,6 +277,48 @@ function rebuildCables() {
 }
 placeItems();
 
+/* ================= labels: status dots by default, details on hover / tap / LABELS ================= */
+const LABEL_PRIORITY = ["battery", "solar", "ip22", "orion", "loads", "mppt", "starter", "shore", "venus", "fresh", "waste"];
+const lab = { all: false, hover: null, pinned: null, selected: null };
+try { lab.all = localStorage.getItem("vanLabelsAll") === "1"; } catch { /* storage unavailable */ }
+const labelsBtn = document.getElementById("labelsBtn");
+labelsBtn.classList.toggle("on", lab.all);
+labelsBtn.onclick = () => { lab.all = !lab.all; labelsBtn.classList.toggle("on", lab.all); try { localStorage.setItem("vanLabelsAll", lab.all ? "1" : "0"); } catch { /* ignore */ } updateLabels(); };
+const pickRay = new THREE.Raycaster();
+function pickItem(e) {
+	const r = renderer.domElement.getBoundingClientRect();
+	camera.updateMatrixWorld(); van.updateMatrixWorld(true);
+	pickRay.setFromCamera({ x: (e.clientX - r.left) / r.width * 2 - 1, y: -(e.clientY - r.top) / r.height * 2 + 1 }, camera);
+	return pickRay.intersectObjects(Object.values(ITEMS).map(it => it.mesh), false)[0]?.object.userData.itemId ?? null;
+}
+let hoverQueued = false, labDown = null;
+renderer.domElement.addEventListener("pointermove", e => {
+	if (e.pointerType !== "mouse" || hoverQueued) return;
+	hoverQueued = true;
+	requestAnimationFrame(() => { hoverQueued = false; const id = pickItem(e); if (id !== lab.hover) { lab.hover = id; renderer.domElement.style.cursor = id ? "pointer" : ""; updateLabels(); } });
+});
+renderer.domElement.addEventListener("pointerleave", () => { lab.hover = null; updateLabels(); });
+renderer.domElement.addEventListener("pointerdown", e => labDown = [e.clientX, e.clientY]);
+renderer.domElement.addEventListener("pointerup", e => {   // tap / click a device: keep its label open (tap again or on empty space to close)
+	if (document.body.classList.contains("editing") || !labDown || Math.hypot(e.clientX - labDown[0], e.clientY - labDown[1]) > 5) return;
+	const id = pickItem(e); lab.pinned = id && id !== lab.pinned ? id : null; updateLabels();
+});
+const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+function updateLabels() {
+	const rank = id => { const i = LABEL_PRIORITY.indexOf(id); return i < 0 ? 99 : i; };
+	const focus = id => id === lab.hover || id === lab.pinned || id === lab.selected;
+	const ids = Object.keys(ITEMS).sort((a, b) => (focus(b) - focus(a)) || rank(a) - rank(b));
+	const taken = [];
+	for (const id of ids) {
+		const el = ITEMS[id].tag.el;
+		let show = lab.all || focus(id);
+		if (show && !focus(id)) { const r = el.getBoundingClientRect(); if (r.width && taken.some(t => overlaps(t, r))) show = false; }   // declutter "all" mode by priority
+		el.classList.toggle("show", show);
+		if (show) taken.push(el.getBoundingClientRect());
+	}
+}
+setInterval(updateLabels, 300);
+
 /* ================= layout editor (drag devices, resize, save to the Pi) ================= */
 const editor = (() => {
 	const tc = new TransformControls(camera, renderer.domElement);
@@ -292,7 +340,7 @@ const editor = (() => {
 		fields.forEach(f => f.disabled = !sel);
 	}
 	function select(id) {
-		sel = id ? ITEMS[id] : null;
+		sel = id ? ITEMS[id] : null; lab.selected = id || null; updateLabels();
 		if (sel) tc.attach(target()); else tc.detach();
 		tc.visible = on && !!sel;
 		showSel();
@@ -387,11 +435,10 @@ function render() {
 	$("hState").textContent = (charging ? "Charging" + (CHG[chg] ? " · " + CHG[chg] : "") : discharging ? "Discharging" : "Idle") + (S.batW != null ? ` · ${W(S.batW)} W` : "");
 	$("hSolar").textContent = W(S.solarW); $("hAc").textContent = W(S.acW); $("hDcdc").textContent = W(S.dcdcW); $("hLoads").textContent = W(S.loadsW);
 
-	const small = innerWidth < 900;   // phones: only label what is active, to avoid clutter
 	const tagSet = (id, txt, active) => {
 		const t = DEV[id]?.tag; if (!t) return;
+		DEV[id].pin.el.classList.toggle("active", !!active);
 		t.val.textContent = txt; t.el.classList.toggle("idle", !active);
-		t.el.style.opacity = small && !active && id !== "battery" ? 0 : 1;
 	};
 	tagSet("solar", `${W(S.solarW)} W`, S.solarW >= 2);
 	tagSet("mppt", `${W(S.solarW)} W`, S.solarW >= 2);
@@ -399,10 +446,11 @@ function render() {
 	tagSet("shore", S.acW >= 2 ? "connected" : "—", S.acW >= 2);
 	tagSet("orion", `${W(S.dcdcW)} W`, S.dcdcW >= 2);
 	const dk = insts("dcdc")[0];
-	tagSet("starter", get("dcdc", dk, "Dc/In/V") != null ? `${get("dcdc", dk, "Dc/In/V").toFixed(2)} V` : "—", true);
+	const sv = get("dcdc", dk, "Dc/In/V");
+	tagSet("starter", sv != null ? `${sv.toFixed(2)} V` : "—", sv > 13.2);   // glows while the alternator charges it
 	tagSet("loads", `${W(S.loadsW)} W`, S.loadsW >= 2);
 	tagSet("venus", "online", true);
-	tagSet("battery", `${S.soc ?? "—"}% · ${S.v != null ? S.v.toFixed(2) : "—"} V`, true);
+	tagSet("battery", `${S.soc ?? "—"}% · ${S.v != null ? S.v.toFixed(2) : "—"} V`, Math.abs(S.i || 0) > 0.5);
 
 	const b = DEV.battery;
 	if (b?.fill && S.soc != null) { const h = Math.max(0.005, (b.size[1] - 0.03) * S.soc / 100); b.fill.userData.h = h; }
