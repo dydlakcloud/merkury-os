@@ -68,7 +68,13 @@ function draw(canvas, series, opts) {
 		let pen = false;
 		for (const p of s.pts) { if (!p) { pen = false; continue; } const X = x(p[0]), Y = y(Math.max(opts.min, Math.min(opts.max, p[1]))); pen ? c.lineTo(X, Y) : c.moveTo(X, Y); pen = true; }
 		c.stroke(); c.setLineDash([]);
-		if (s.fill) { c.lineTo(x(t1), y(opts.min)); c.globalAlpha = 0.08; c.fillStyle = s.color; c.fill(); c.globalAlpha = 1; }
+		if (s.fill) {   // fill each continuous run down to the axis
+			c.globalAlpha = 0.08; c.fillStyle = s.color;
+			let run = [];
+			const flush = () => { if (run.length > 1) { c.beginPath(); c.moveTo(x(run[0][0]), y(opts.min)); for (const p of run) c.lineTo(x(p[0]), y(Math.max(opts.min, Math.min(opts.max, p[1])))); c.lineTo(x(run[run.length - 1][0]), y(opts.min)); c.closePath(); c.fill(); } run = []; };
+			for (const p of s.pts) p ? run.push(p) : flush();
+			flush(); c.globalAlpha = 1;
+		}
 	}
 	if (hoverT != null && hoverT >= t0 && hoverT <= t1) {   // crosshair
 		const xx = Math.round(x(hoverT)) + 0.5; c.strokeStyle = "rgba(255,255,255,.5)"; c.beginPath(); c.moveTo(xx, T); c.lineTo(xx, T + h); c.stroke();
@@ -100,14 +106,20 @@ function bindHover(canvas) {
 }
 
 /* ---------------- energy balance (Wh per local day) ---------------- */
+// hours each row stands for: gap to the next row (1-min local rows, 15-min rows backfilled from VRM), capped at 20 min
+function withDuration(data) {
+	const s = data.slice().sort((a, b) => a.ts - b.ts);
+	return s.map((r, i) => ({ r, h: Math.min(20, Math.max(0, ((s[i + 1]?.ts ?? r.ts + 60000) - r.ts) / 60000)) / 60 }));
+}
 function energy(data, from, to) {
 	const e = { solarW: 0, acW: 0, dcdcW: 0, loadsW: 0, chg: 0, dis: 0, minutes: 0 };
-	for (const r of data) {
+	for (const { r, h } of withDuration(data)) {
 		if (r.ts < from || r.ts >= to) continue;
-		e.minutes++;
-		for (const k of ["solarW", "acW", "dcdcW", "loadsW"]) if (r[k] != null) e[k] += r[k] / 60;
-		if (r.batW != null) r.batW > 0 ? e.chg += r.batW / 60 : e.dis -= r.batW / 60;
+		e.minutes += h * 60;
+		for (const k of ["solarW", "acW", "dcdcW", "loadsW"]) if (r[k] != null && r[k] >= 0) e[k] += r[k] * h;   // negative = bad sample
+		if (r.batW != null) r.batW > 0 ? e.chg += r.batW * h : e.dis -= r.batW * h;
 	}
+	e.minutes = Math.round(e.minutes);
 	e.in = e.solarW + e.acW + e.dcdcW;
 	return e;
 }
@@ -123,7 +135,7 @@ async function renderEnergy() {
 		row("s", "Solar", t.solarW, y.solarW) + row("a", "AC charger", t.acW, y.acW) + row("d", "DC-DC", t.dcdcW, y.dcdcW) +
 		row("i", "Total in", t.in, y.in) + row("l", "DC loads", t.loadsW, y.loadsW) +
 		row("n", "Battery net", t.chg - t.dis, y.chg - y.dis);
-	$("energyNote").textContent = t.minutes < 60 ? `logging since ${t.minutes} min today — values grow as history fills` : `based on ${Math.round(t.minutes / 60)} h of 1-minute data`;
+	$("energyNote").textContent = t.minutes < 60 ? `logging since ${t.minutes} min today — values grow as history fills` : `based on ${Math.round(t.minutes / 60)} h of data (1-min local + 15-min VRM)`;
 	return data;
 }
 
@@ -148,14 +160,15 @@ function renderAutonomy(hist) {
 	const S = snapshot(), b = S.bms;
 	const remAh = b != null ? get("battery", b, "Capacity") : null, instAh = b != null ? get("battery", b, "InstalledCapacity") : null;
 	const remWh = remAh != null ? remAh * NOMINAL_V : null;
-	const day = hist.filter(r => r.ts > Date.now() - 86400000 && r.loadsW != null);
-	const avgLoad = day.length ? day.reduce((a, r) => a + r.loadsW, 0) / day.length : null;
+	const day = withDuration(hist.filter(r => r.ts > Date.now() - 86400000 && r.loadsW != null && r.loadsW >= 0));
+	const hours = day.reduce((a, x) => a + x.h, 0);
+	const avgLoad = hours > 0 ? day.reduce((a, x) => a + x.r.loadsW * x.h, 0) / hours : null;
 	const set = (id, t) => $(id).textContent = t;
 	set("auRem", remWh != null ? `${Math.round(remAh)} Ah · ${(remWh / 1000).toFixed(2)} kWh` : "—");
 	if (S.batW != null && S.batW < -5 && remWh != null) set("auNow", `empty in ${fmtDur(remWh / -S.batW * 3600)} at ${Math.round(-S.batW)} W`);
 	else if (S.batW != null && S.batW > 5 && remAh != null && instAh) set("auNow", `full in ${fmtDur((instAh - remAh) * NOMINAL_V / S.batW * 3600)} at ${Math.round(S.batW)} W`);
 	else set("auNow", "idle");
-	set("auAvg", avgLoad != null && remWh != null ? `${fmtDur(remWh / Math.max(1, avgLoad) * 3600)} at ${Math.round(avgLoad)} W avg (${day.length >= 1200 ? "24 h" : day.length >= 60 ? Math.round(day.length / 60) + " h" : day.length + " min"} of data)` : "needs history");
+	set("auAvg", avgLoad != null && remWh != null ? `${fmtDur(remWh / Math.max(1, avgLoad) * 3600)} at ${Math.round(avgLoad)} W avg (${hours >= 20 ? "24 h" : hours >= 1 ? Math.round(hours) + " h" : Math.round(hours * 60) + " min"} of data)` : "needs history");
 	const wp = solarWp();
 	set("auWp", `${wp} Wp (est.)`);
 	if (!forecast) { set("auToday", "set location"); set("auTomorrow", "—"); return; }
