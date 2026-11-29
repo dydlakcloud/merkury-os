@@ -291,15 +291,20 @@ const editor = (() => {
 	}
 	function changed() { dirty = true; status("unsaved changes"); if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; rebuildCables(); showSel(); }); } }
 	tc.addEventListener("dragging-changed", e => { controls.enabled = !e.value; });
+	// size during a resize drag = size at drag start × current gizmo scale (scale is cumulative, not per event)
+	let startSize = null;
+	tc.addEventListener("mouseDown", () => { if (sel) startSize = sel.size.slice(); });
 	tc.addEventListener("objectChange", () => {
 		if (!sel) return;
-		if (tc.mode === "scale") {   // bake scale into size, keep group unscaled
-			const sc = sel.group.scale; sel.size = sel.size.map((v, i) => Math.max(0.02, v * [sc.x, sc.y, sc.z][i]));
+		if (tc.mode === "scale" && startSize) {
+			const sc = sel.group.scale.toArray();
+			sel.size = startSize.map((v, i) => Math.min(7, Math.max(0.02, v * Math.abs(sc[i]))));
 		}
 		changed();
 	});
 	tc.addEventListener("mouseUp", () => {   // after a resize, rebuild the item at its new size
 		if (tc.mode !== "scale" || !sel) return;
+		startSize = null;
 		const id = sel.id, keep = currentLayout(); placeItems(keep); select(id); applyEdit(true);
 	});
 	// click (not drag) on a device selects it
@@ -338,7 +343,7 @@ const editor = (() => {
 	}
 	let lastSaved = null;
 	return {
-		toggle,
+		toggle, tc, select,
 		get dirty() { return dirty; },
 		// a layout arrived from the Pi
 		remote(json) {
