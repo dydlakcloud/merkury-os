@@ -1,9 +1,9 @@
 // History charts, daily energy balance, autonomy + solar forecast, Pi health.
 // History rows come from monitor.py: /ui-data/history/<UTC date>.csv (1-minute rows).
-import { get, insts, snapshot, fmtDur } from "./live.js?v=2";
+import { get, insts, snapshot, fmtDur } from "./live.js?v=3";
 
 const $ = id => document.getElementById(id);
-const HIST_URL = "/ui-data/history/";
+const HIST_URL = "/merkury-data/history/";
 const NOMINAL_V = 12.8;   // LiFePO4 4S nominal voltage, for Ah -> Wh
 const PR = 0.75;          // solar performance ratio (temperature, wiring, MPPT, angle)
 
@@ -142,7 +142,7 @@ async function renderEnergy() {
 /* ---------------- autonomy + solar forecast ---------------- */
 function solarWp() {   // panel power from the 3D layout size (m²) × 200 W/m² unless set by the user
 	try { const s = localStorage.getItem("vanSolarWp"); if (s) return +s; } catch { /* ignore */ }
-	try { const L = JSON.parse(get("bmswatchdog", "0", "Ui/Layout") || "{}"); const sz = L.solar?.size; if (sz) return Math.round(sz[0] * sz[2] * 200); } catch { /* ignore */ }
+	try { const L = JSON.parse(get("merkury", "0", "Ui/Layout") || "{}"); const sz = L.solar?.size; if (sz) return Math.round(sz[0] * sz[2] * 200); } catch { /* ignore */ }
 	return 330;
 }
 let forecast = null, forecastAt = 0;
@@ -190,7 +190,7 @@ function bindLocation() {
 
 /* ---------------- Pi health ---------------- */
 function renderSystem() {
-	const p = k => get("bmswatchdog", "0", "Pi/" + k);
+	const p = k => get("merkury", "0", "Pi/" + k);
 	const avail = p("MemAvailMB"), total = p("MemTotalMB");
 	if (avail != null && total) {
 		const used = 1 - avail / total;
@@ -203,11 +203,8 @@ function renderSystem() {
 	$("sysUp").textContent = p("UptimeS") != null ? fmtDur(p("UptimeS")) || "<1m" : "—";
 	$("sysDisk").textContent = p("DataFreeMB") != null ? `${(p("DataFreeMB") / 1024).toFixed(1)} GB free` : "—";
 	let svcs = {}; try { svcs = JSON.parse(p("Services") || "{}"); } catch { /* ignore */ }
-	const names = { "dbus-blebattery.0": "BMS driver", "victron-ble-dbus": "BLE gateway", "bms-watchdog": "Watchdog", "bms-monitor": "Monitor", "cloudflared": "Tunnel", "flashmq": "MQTT", "nginx": "Web" };
-	$("sysSvc").innerHTML = Object.entries(names).map(([k, n]) => {
-		const s = svcs[k]; const ok = s?.up, cls = s == null ? "" : ok ? "ok" : "bad";
-		return `<span class="svc"><span class="dot ${cls}"></span>${n}</span>`;
-	}).join("");
+	// the service reports only daemons that exist on this system, each with a display name
+	$("sysSvc").innerHTML = Object.entries(svcs).map(([k, s]) => `<span class="svc"><span class="dot ${s.up ? "ok" : "bad"}"></span>${s.name || k}</span>`).join("");
 }
 
 /* ---------------- wiring ---------------- */

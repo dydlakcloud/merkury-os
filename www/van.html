@@ -114,7 +114,7 @@ import * as THREE from "three";
 import { OrbitControls } from "./vendor/three/OrbitControls.js";
 import { CSS2DRenderer, CSS2DObject } from "./vendor/three/CSS2DRenderer.js";
 import { TransformControls } from "./vendor/three/TransformControls.js";
-import { get, insts, startLive, snapshot, CHG, FLUID } from "./js/live.js?v=2";
+import { get, insts, startLive, snapshot, CHG, FLUID } from "./js/live.js?v=3";
 import { buildVan, VAN } from "./js/vanmodel.js?v=2";
 
 /* =====================================================================================
@@ -387,7 +387,7 @@ const editor = (() => {
 	};
 	$e("[data-a=save]").onclick = () => {
 		const json = JSON.stringify(currentLayout());
-		if (!live.write("bmswatchdog", "0", "Ui/Layout", json)) { status("not connected — not saved"); return; }
+		if (!live.write("merkury", "0", "Ui/Layout", json)) { status("not connected — not saved"); return; }
 		status("saving…"); lastSaved = json;
 	};
 	$e("[data-a=reset]").onclick = () => { if (!confirm("Reset all positions to defaults?")) return; placeItems({}); select(null); changed(); };
@@ -423,8 +423,8 @@ const live = startLive({
 	onLink: ok => $("dLink").className = "dot" + (ok ? " ok" : ""),
 	onFirstData: () => $("boot").classList.add("gone"),
 });
-let lastLayout = null;   // saved layout published by monitor.py (bmswatchdog/0/Ui/Layout)
-setInterval(() => { const j = get("bmswatchdog", "0", "Ui/Layout"); if (j && j !== lastLayout) { lastLayout = j; editor.remote(j); } }, 500);
+let lastLayout = null;   // saved layout published by the Merkury service (merkury/0/Ui/Layout)
+setInterval(() => { const j = get("merkury", "0", "Ui/Layout"); if (j && j !== lastLayout) { lastLayout = j; editor.remote(j); } }, 500);
 const W = n => Math.round(Math.abs(n || 0));
 function render() {
 	S = snapshot();

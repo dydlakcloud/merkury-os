@@ -181,7 +181,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 
 <div class="wrap">
 	<header class="rise" style="animation-delay:.05s">
-		<div class="brand"><h1>MERKURY OS</h1><span class="sub">12 V · LiFePO4</span></div>
+		<div class="brand"><h1>MERKURY OS</h1><span class="sub" id="sysSub">Venus OS</span></div>
 		<nav class="views"><a class="on" href="index.html">OVERVIEW</a><a href="van.html">VEHICLE</a></nav>
 		<div class="pills">
 			<div class="pill"><span class="dot" id="dLink"></span>Link</div>
@@ -306,8 +306,8 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 </div>
 
 <script type="module">
-import { D, get, insts, sum, startLive, localTs, NEXT, fmtDur, CHG, FLUID } from "./js/live.js?v=2";
-import { initInsights } from "./js/insights.js?v=5";
+import { D, get, insts, sum, startLive, localTs, NEXT, fmtDur, CHG, FLUID } from "./js/live.js?v=3";
+import { initInsights } from "./js/insights.js?v=6";
 
 /* ================= helpers ================= */
 const $ = id => document.getElementById(id);
@@ -444,18 +444,22 @@ function render() {
 		text("eMode", (get("battery", bms, "Info/ChargeMode") || "—").split("│")[0].trim());
 	}
 
+	// system class from battery voltage (12 / 24 / 48 V)
+	const vb = targets.v; if (vb) text("sysSub", `${vb < 18 ? 12 : vb < 36 ? 24 : 48} V system · Venus OS`);
+
 	// calibration + watchdog
-	const wd = p => get("bmswatchdog", "0", p);
+	const wd = p => get("merkury", "0", p);
 	const sync = wd("Calibration/LastSync"), m = sync && sync.match(/^(\S+ \S{5})\S* synced 100% \(from (.+?)%\)/);
-	text("cSync", m ? `${localTs(m[1])} · from ${m[2]}%` : "not yet");
+	const hasCal = wd("Calibration/Armed") != null;   // only with a BMS watchdog installed (see README)
+	text("cSync", m ? `${localTs(m[1])} · from ${m[2]}%` : hasCal ? "not yet" : "—");
 	const nx = wd("SocReset/Next");
 	text("cNext", nx ? (NEXT[nx] || localTs(nx)) : "—");
 	const armed = wd("Calibration/Armed") === 1;
-	text("cArmed", armed ? "running" : "waiting for 100%");
+	text("cArmed", !hasCal ? "—" : armed ? "running" : "waiting for 100%");
 	setDot("dCal", armed);
 	text("tCal", armed ? "Capacity test" : "Calibration");
 	const cap = wd("Calibration/MeasuredCapacity");
-	text("cCap", cap != null ? `${cap.toFixed(0)} Ah` : "pending");
+	text("cCap", cap != null ? `${cap.toFixed(0)} Ah` : hasCal ? "pending" : "—");
 	const bmvSoc = bmv != null ? get("battery", bmv, "Soc") : null;
 	text("cMon", `${soc ?? "—"}% / ${bmvSoc != null ? bmvSoc.toFixed(0) : "—"}%`, bmvSoc != null && soc != null && Math.abs(bmvSoc - soc) > 10 ? "warn" : "");
 	const down = wd("Watchdog/DownSince");

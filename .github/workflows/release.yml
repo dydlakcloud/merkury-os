@@ -1,0 +1,26 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build package
+        run: |
+          echo "${GITHUB_REF_NAME#v}" > VERSION
+          python3 -m py_compile service/merkury.py
+          bash -n install.sh scripts/enable.sh scripts/uninstall.sh
+          mkdir -p dist
+          tar --exclude='supervise' --exclude='__pycache__' -czf dist/merkury-os.tar.gz www service scripts VERSION
+          cp install.sh dist/install.sh
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes=$(awk "/^## ${GITHUB_REF_NAME}/{f=1;next} /^## /{f=0} f" CHANGELOG.md)
+          gh release create "$GITHUB_REF_NAME" dist/merkury-os.tar.gz dist/install.sh \
+            --title "Merkury OS ${GITHUB_REF_NAME}" --notes "${notes:-Release ${GITHUB_REF_NAME}}"

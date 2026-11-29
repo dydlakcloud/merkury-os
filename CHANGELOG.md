@@ -1,0 +1,9 @@
+# Changelog
+
+## v0.1.0 — first public release
+- Overview dashboard: live energy flow, SoC ring, cells, tanks, calibration, event log
+- History charts (24 h / 7 days) recorded on the device every minute
+- Energy balance (today vs yesterday), autonomy and solar forecast (Open-Meteo)
+- System health: memory, CPU, temperature, uptime, storage, services
+- 3D vehicle view (Fiat Ducato L4H3) with live flows, decluttered labels and a layout editor (move / resize / rotate, saved on the device)
+- One-line installer / updater, uninstaller, survives firmware updates

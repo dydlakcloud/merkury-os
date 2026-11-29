@@ -65,7 +65,7 @@ export function startLive({ onLink = () => {}, onFirstData = () => {} } = {}) {
 			n("battery/+/System/#"), n("battery/+/ProductName"), n("battery/+/Info/ChargeMode"), n("battery/+/Capacity"),
 			n("battery/+/InstalledCapacity"), n("battery/+/History/ChargeCycles"), n("battery/+/TimeToGo"),
 			n("charger/+/#"), n("dcdc/+/#"), n("solarcharger/+/Yield/Power"), n("solarcharger/+/State"),
-			n("solarcharger/+/Pv/V"), n("solarcharger/+/History/Daily/0/Yield"), n("tank/+/#"), n("bmswatchdog/0/#")]);
+			n("solarcharger/+/Pv/V"), n("solarcharger/+/History/Daily/0/Yield"), n("tank/+/#"), n("merkury/0/#")]);
 		// Venus only publishes while keepalives arrive; first one requests a full republish
 		mqtt.pub(`R/${portal}/keepalive`, "");
 		clearInterval(keepTimer);
