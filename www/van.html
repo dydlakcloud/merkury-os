@@ -61,6 +61,8 @@ nav a:not(.on):hover { color: var(--fg); }
 #editor button { background: #000; color: var(--dim); border: 1px solid var(--line); padding: 8px 0; font: 600 11px/1 inherit; letter-spacing: .2em; cursor: pointer; }
 #editor button.on, #editor button:hover { color: #000; background: var(--fg); }
 #editor button.primary { color: var(--fg); border-color: var(--line2); }
+#editor .cbtns { display: none; }
+#editor.cable .cbtns { display: grid; }
 #editor .status { margin-top: 10px; font-size: 12px; color: var(--fg); min-height: 16px; }
 #editor .hint { margin-top: 6px; font-size: 11.5px; color: var(--dim); line-height: 1.45; }
 @media (max-width: 900px) { #editor { left: 12px; right: 12px; width: auto; top: auto; bottom: 12px; } .editing .hud { display: none; } }
@@ -89,17 +91,18 @@ nav a:not(.on):hover { color: var(--fg); }
 <div id="coord" class="mono"></div>
 <div id="editor">
 	<div class="label">Layout editor</div>
-	<div class="sel">Click a device</div>
+	<div class="sel">Click a device or a cable bend</div>
 	<div class="f6">
 		<label>x<input data-f="x" type="number" step="0.01"></label><label>y<input data-f="y" type="number" step="0.01"></label><label>z<input data-f="z" type="number" step="0.01"></label>
 		<label>w<input data-f="w" type="number" step="0.01"></label><label>h<input data-f="h" type="number" step="0.01"></label><label>d<input data-f="d" type="number" step="0.01"></label>
 		<label>rx<input data-f="rx" type="number" step="15"></label><label>ry<input data-f="ry" type="number" step="15"></label><label>rz<input data-f="rz" type="number" step="15"></label>
 	</div>
 	<div class="btns"><button data-a="move" class="on">MOVE</button><button data-a="size">SIZE</button><button data-a="rotate">ROTATE</button></div>
+	<div class="btns cbtns"><button data-a="padd">+ POINT</button><button data-a="pdel">− POINT</button><button data-a="pauto">AUTO</button></div>
 	<div class="btns"><button data-a="save" class="primary">SAVE</button><button data-a="export">EXPORT</button><button data-a="reset">RESET</button></div>
 	<div class="btns"><button data-a="done" style="grid-column: 1 / -1">DONE</button></div>
 	<div class="status"></div>
-	<div class="hint">Click a device, then drag the arrows (MOVE), cubes (SIZE) or rings (ROTATE, 15° steps). rx / ry / rz in degrees. Meters: x from rear bumper, y up from ground, z + right (sliding door) / − left.</div>
+	<div class="hint">Click a device, then drag the arrows (MOVE), cubes (SIZE) or rings (ROTATE, 15° steps). Click a small yellow cube on a cable to move that bend; + POINT adds a bend after it, AUTO restores the automatic route. rx / ry / rz in degrees. Meters: x from rear bumper, y up from ground, z + right (sliding door) / − left.</div>
 </div>
 
 <section class="hud">
@@ -152,7 +155,7 @@ const LAYOUT = {
 		{ fluid: 2, name: "Waste water", pos: [2.4, 0.33, 0.45], size: [0.60, 0.20, 0.40] },
 	],
 	tankSlots: [[4.2, 0.33, 0.45], [4.2, 0.33, -0.45], [1.6, 0.33, 0.0], [3.3, 0.33, 0.45], [2.4, 0.33, -0.45], [4.9, 0.33, 0.0]],
-	// cables: route = waypoints between device centers (auto L-route at height y if omitted)
+	// cables: auto L-route at height y between device centres; bends can be moved in the editor (saved as _cables)
 	cables: [
 		{ from: "solar",   to: "mppt",    key: "solarW", y: 2.50 },
 		{ from: "mppt",    to: "battery", key: "solarW" },
@@ -270,6 +273,7 @@ function buildItem(id, d) {
 	van.add(group);
 	return item;
 }
+let ROUTES = {};   // "from>to" -> [[x,y,z], ...] custom bends between two devices (the ends follow the devices)
 function placeItems(layout = {}) {   // (re)build all items from defaults + saved overrides
 	for (const it of Object.values(ITEMS)) { it.group.traverse(o => o.isCSS2DObject && o.element.remove()); van.remove(it.group); }
 	for (const k of Object.keys(DEV)) delete DEV[k]; for (const k of Object.keys(ITEMS)) delete ITEMS[k]; TANKS.length = 0;
@@ -278,9 +282,13 @@ function placeItems(layout = {}) {   // (re)build all items from defaults + save
 		ITEMS[id] = buildItem(id, { ...def, pos: o.pos || def.pos, size: o.size || def.size, rot: o.rot || def.rot || [0, 0, 0] });
 		if (def.kind === "tank") TANKS.push(ITEMS[id]); else DEV[id] = ITEMS[id];
 	}
+	ROUTES = JSON.parse(JSON.stringify(layout._cables || {}));
 	rebuildCables();
 }
-const currentLayout = () => Object.fromEntries(Object.values(ITEMS).map(it => [it.id, { pos: it.group.position.toArray().map(v => +v.toFixed(3)), size: it.size.map(v => +v.toFixed(3)), rot: [it.rot.rotation.x, it.rot.rotation.y, it.rot.rotation.z].map(r => +THREE.MathUtils.radToDeg(r).toFixed(1)) }]));
+const currentLayout = () => ({
+	...Object.fromEntries(Object.values(ITEMS).map(it => [it.id, { pos: it.group.position.toArray().map(v => +v.toFixed(3)), size: it.size.map(v => +v.toFixed(3)), rot: [it.rot.rotation.x, it.rot.rotation.y, it.rot.rotation.z].map(r => +THREE.MathUtils.radToDeg(r).toFixed(1)) }])),
+	_cables: ROUTES,   // always present, so restoring every cable to AUTO also clears the saved routes
+});
 
 /* ================= cables + flowing particles ================= */
 const halo = (() => {   // soft additive glow sprite
@@ -290,13 +298,15 @@ const halo = (() => {   // soft additive glow sprite
 	x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
 	return new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
 })();
-let CABLES = [];
+let CABLES = [], onCablesBuilt = () => {};
 const cableGroup = new THREE.Group(); van.add(cableGroup);
-function rebuildCables() {
+const cableKey = c => `${c.from}>${c.to}`;
+function rebuildCables(keepHandles) {
 	cableGroup.clear();
 	CABLES = LAYOUT.cables.filter(c => ITEMS[c.from] && ITEMS[c.to]).map(c => {
-		const a = ITEMS[c.from].group.position.clone(), b = ITEMS[c.to].group.position.clone();
-		const pts = c.route ? c.route.map(p => V(...p)) : c.y != null ? [a, V(a.x, c.y, a.z), V(b.x, c.y, b.z), b] : [a, V(a.x, b.y, a.z), b];
+		const a = ITEMS[c.from].group.position.clone(), b = ITEMS[c.to].group.position.clone(), key = cableKey(c);
+		const mid = ROUTES[key] ? ROUTES[key].map(p => V(...p)) : c.y != null ? [V(a.x, c.y, a.z), V(b.x, c.y, b.z)] : [V(a.x, b.y, a.z)];
+		const pts = [a, ...mid, b];
 		const path = new THREE.CurvePath();
 		for (let i = 1; i < pts.length; i++) if (pts[i].distanceTo(pts[i - 1]) > 1e-4) path.add(new THREE.LineCurve3(pts[i - 1], pts[i]));
 		const mat = new THREE.LineBasicMaterial({ color: c.ac ? 0xffd28a : 0xffffff, transparent: true, opacity: 0.18 });
@@ -307,8 +317,9 @@ function rebuildCables() {
 			if (c.ac) s.material.color.set(0xffd28a);
 			cableGroup.add(s); return { s, t: i / n };
 		});
-		return { ...c, path, mat, dots };
+		return { ...c, key, a, b, mid, path, mat, dots };
 	});
+	if (!keepHandles) onCablesBuilt();
 }
 placeItems();
 
@@ -360,14 +371,61 @@ const editor = (() => {
 	tc.setTranslationSnap(0.01); tc.setScaleSnap(0.01); tc.setRotationSnap(THREE.MathUtils.degToRad(15)); tc.setSize(0.8);
 	scene.add(tc);
 	tc.visible = false; tc.enabled = false;
-	let on = false, sel = null, dirty = false, pending = false;
+	let on = false, sel = null, selH = null, dirty = false, pending = false;   // selH = selected cable bend { key, idx }
 	const panel = document.getElementById("editor"), $e = s => panel.querySelector(s);
 	const fields = ["x", "y", "z", "w", "h", "d", "rx", "ry", "rz"].map(k => $e(`[data-f=${k}]`));
 	// move acts on the position group; size and rotate on the orientation child (local axes)
-	const target = () => tc.mode === "translate" ? sel.group : sel.rot;
+	const target = () => selH ? handleMesh() : tc.mode === "translate" ? sel.group : sel.rot;
 	const status = t => $e(".status").textContent = t;
+
+	/* cable bends: one small cube per bend while editing */
+	const handles = new THREE.Group(); van.add(handles);
+	const HANDLE_GEO = new THREE.BoxGeometry(0.09, 0.09, 0.09), HANDLE_MAT = new THREE.MeshBasicMaterial({ color: 0xffd28a, transparent: true, depthTest: false, fog: false });   // transparent queue + renderOrder: drawn last, on top of the body
+	const handleMesh = () => selH && handles.children.find(m => m.userData.key === selH.key && m.userData.idx === selH.idx);
+	const cableOf = key => CABLES.find(c => c.key === key);
+	function buildHandles() {
+		handles.clear();
+		if (!on) return;
+		for (const c of CABLES) c.mid.forEach((p, idx) => { const m = new THREE.Mesh(HANDLE_GEO, HANDLE_MAT); m.position.copy(p); m.renderOrder = 10; m.userData = { key: c.key, idx }; handles.add(m); });
+		if (selH) { const m = handleMesh(); if (m) tc.attach(m); else select(null); }
+	}
+	onCablesBuilt = buildHandles;
+	const route = key => ROUTES[key] ??= cableOf(key).mid.map(v => v.toArray().map(n => +n.toFixed(3)));   // first edit turns the auto route into a custom one
+	function moveBend(pos) {
+		route(selH.key)[selH.idx] = pos.toArray().map(n => +n.toFixed(3));
+		dirty = true; status("unsaved changes");
+		if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; rebuildCables(true); showSel(); }); }
+	}
+	function selectBend(key, idx) {
+		sel = null; lab.selected = null; updateLabels();
+		selH = { key, idx }; panel.classList.add("cable");
+		tc.setMode("translate"); tc.setSpace("world");
+		for (const b of ["move", "size", "rotate"]) $e(`[data-a=${b}]`).classList.toggle("on", b === "move");
+		const m = handleMesh(); if (m) tc.attach(m); tc.visible = on && !!m;
+		showSel();
+	}
+	$e("[data-a=padd]").onclick = () => {   // new bend halfway to the next bend (or the far device)
+		if (!selH) return;
+		const c = cableOf(selH.key), pts = [c.a, ...c.mid, c.b], next = pts[selH.idx + 2];
+		route(selH.key).splice(selH.idx + 1, 0, c.mid[selH.idx].clone().lerp(next, 0.5).toArray().map(n => +n.toFixed(3)));
+		const key = selH.key, idx = selH.idx + 1; rebuildCables(); selectBend(key, idx); dirty = true; status("unsaved changes");
+	};
+	$e("[data-a=pdel]").onclick = () => {
+		if (!selH) return;
+		const r = route(selH.key);
+		if (r.length < 2) { status("a cable keeps at least one bend — use AUTO to reset it"); return; }
+		r.splice(selH.idx, 1); select(null); rebuildCables(); dirty = true; status("unsaved changes");
+	};
+	$e("[data-a=pauto]").onclick = () => { if (!selH) return; delete ROUTES[selH.key]; select(null); rebuildCables(); dirty = true; status("unsaved changes"); };
 	function showSel() {
-		$e(".sel").textContent = sel ? sel.name : "Click a device";
+		if (selH) {
+			const c = cableOf(selH.key), m = handleMesh();
+			$e(".sel").textContent = c ? `${ITEMS[c.from].name} → ${ITEMS[c.to].name} · bend ${selH.idx + 1}/${c.mid.length}` : "";
+			if (m) m.position.toArray().forEach((v, i) => { if (document.activeElement !== fields[i]) fields[i].value = v.toFixed(2); });
+			fields.forEach((f, i) => { f.disabled = i > 2; if (i > 2) f.value = ""; });
+			return;
+		}
+		$e(".sel").textContent = sel ? sel.name : "Click a device or a cable bend";
 		const p = sel ? sel.group.position.toArray() : [], s = sel ? sel.size : [];
 		const r = sel ? [sel.rot.rotation.x, sel.rot.rotation.y, sel.rot.rotation.z].map(v => THREE.MathUtils.radToDeg(v)) : [];
 		[...p, ...s].forEach((v, i) => { if (document.activeElement !== fields[i]) fields[i].value = v.toFixed(2); });
@@ -375,6 +433,8 @@ const editor = (() => {
 		fields.forEach(f => f.disabled = !sel);
 	}
 	function select(id) {
+		if (selH) tc.setSpace(tc.mode === "rotate" ? "world" : "local");
+		selH = null; panel.classList.remove("cable");
 		sel = id ? ITEMS[id] : null; lab.selected = id || null; updateLabels();
 		if (sel) tc.attach(target()); else tc.detach();
 		tc.visible = on && !!sel;
@@ -386,6 +446,7 @@ const editor = (() => {
 	let startSize = null;
 	tc.addEventListener("mouseDown", () => { if (sel) startSize = sel.size.slice(); });
 	tc.addEventListener("objectChange", () => {
+		if (selH) { const m = handleMesh(); if (m) moveBend(m.position); return; }
 		if (!sel) return;
 		if (tc.mode === "scale" && startSize) {
 			const sc = target().scale.toArray();
@@ -406,16 +467,20 @@ const editor = (() => {
 		const r = renderer.domElement.getBoundingClientRect();
 		camera.updateMatrixWorld(); van.updateMatrixWorld(true);
 		ray.setFromCamera({ x: (e.clientX - r.left) / r.width * 2 - 1, y: -(e.clientY - r.top) / r.height * 2 + 1 }, camera);
-		const hit = ray.intersectObjects(Object.values(ITEMS).map(it => it.mesh), false)[0];
-		if (hit) select(hit.object.userData.itemId);
+		const hit = ray.intersectObjects(handles.children, false)[0] ?? ray.intersectObjects(Object.values(ITEMS).map(it => it.mesh), false)[0];   // bends win: they are drawn on top
+		if (hit?.object.userData.key) selectBend(hit.object.userData.key, hit.object.userData.idx);
+		else if (hit) select(hit.object.userData.itemId);
 	});
 	fields.forEach((f, i) => f.addEventListener("change", () => {
-		if (!sel) return; const v = parseFloat(f.value); if (isNaN(v)) return;
+		const v = parseFloat(f.value); if (isNaN(v)) return;
+		if (selH) { const m = handleMesh(); if (m && i < 3) { m.position.setComponent(i, v); moveBend(m.position); } return; }
+		if (!sel) return;
 		if (i < 3) { sel.group.position.setComponent(i, v); changed(); }
 		else if (i < 6) { sel.size[i - 3] = Math.max(0.02, v); const id = sel.id; placeItems(currentLayout()); select(id); changed(); }
 		else { sel.rot.rotation["xyz"[i - 6]] = THREE.MathUtils.degToRad(v); changed(); }
 	}));
 	for (const [btn, mode] of [["move", "translate"], ["size", "scale"], ["rotate", "rotate"]]) $e(`[data-a=${btn}]`).onclick = () => {
+		if (selH) return;   // bends only move
 		tc.setMode(mode); tc.setSpace(mode === "rotate" ? "world" : "local");
 		for (const b of ["move", "size", "rotate"]) $e(`[data-a=${b}]`).classList.toggle("on", b === btn);
 		if (sel) tc.attach(target());
@@ -434,6 +499,7 @@ const editor = (() => {
 	function applyEdit(keepSel) { if (!keepSel) select(null); }
 	function toggle(v = !on) {
 		on = v; panel.style.display = on ? "block" : "none"; tc.enabled = on; tc.visible = on && !!sel;
+		buildHandles();
 		controls.autoRotate = false; if (!on) select(null); document.body.classList.toggle("editing", on);
 	}
 	let lastSaved = null;
@@ -449,7 +515,7 @@ const editor = (() => {
 	};
 })();
 document.getElementById("editBtn").onclick = () => editor.toggle();
-if (new URLSearchParams(location.search).has("edit")) { editor.toggle(true); window.__van = { ITEMS, camera, van, renderer, THREE, editor, controls, scene }; }
+if (new URLSearchParams(location.search).has("edit")) { editor.toggle(true); window.__van = { ITEMS, camera, van, renderer, THREE, editor, controls, scene, currentLayout }; }
 
 /* ================= live data ================= */
 const $ = id => document.getElementById(id);

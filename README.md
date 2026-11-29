@@ -86,6 +86,8 @@ The UI works anywhere the Venus web interface is reachable. If you put it on the
 
 The current model is a Fiat Ducato L4H3, which also matches a Peugeot Boxer or Citroën Jumper of the same size. Device positions are stored per installation. A newly detected device or tank starts at a default spot until you move it. Open the Vehicle tab, click EDIT LAYOUT, select a device and drag the arrows to move it, the cubes to resize it or the rings to rotate it, then click SAVE.
 
+Cables can be rerouted the same way. In edit mode every bend in a cable shows as a small yellow cube: drag it, or type its coordinates. + POINT adds a bend after the selected one, − POINT removes it, and AUTO puts the cable back on its automatic route. The cable ends always follow the devices they connect.
+
 More vehicles and devices are planned. Pull requests are welcome.
 
 ## Development

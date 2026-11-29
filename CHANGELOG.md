@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- Layout editor: cable routes can be edited (drag bends, add or remove them, reset to automatic); saved with the layout
+
 ## v0.1.3
 - History 24H: older 15-minute VRM rows are drawn as a line instead of disappearing between 1-minute buckets
 - Overview adapts to the installation: tiles only for devices that exist, new tiles for MultiPlus/Quattro, Phoenix inverters, alternators and AC loads
