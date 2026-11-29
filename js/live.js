@@ -47,7 +47,8 @@ export const sum = (svc, path) => insts(svc).reduce((a, k) => a + (Number(get(sv
 export function startLive({ onLink = () => {}, onFirstData = () => {} } = {}) {
 	let portal = null, gotData = false, keepTimer = null;
 	const host = new URLSearchParams(location.search).get("host") || location.host;   // ?host=... for local testing
-	const mqtt = new Mqtt(`ws://${host}/websocket-mqtt`, {
+	const proto = location.protocol === "https:" ? "wss" : "ws";   // https pages (Cloudflare tunnel) may not open plain ws://
+	const mqtt = new Mqtt(`${proto}://${host}/websocket-mqtt`, {
 		state: onLink,
 		connected: () => mqtt.sub(["N/+/system/0/Serial"]),
 		message: (topic, payload) => {
