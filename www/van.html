@@ -300,12 +300,12 @@ const halo = (() => {   // soft additive glow sprite
 })();
 let CABLES = [], onCablesBuilt = () => {};
 const cableGroup = new THREE.Group(); van.add(cableGroup);
-const cableKey = c => `${c.from}>${c.to}`;
+const cableId = c => `${c.from}>${c.to}`;   // not "key": c.key is the power value that drives the animation
 function rebuildCables(keepHandles) {
 	cableGroup.clear();
 	CABLES = LAYOUT.cables.filter(c => ITEMS[c.from] && ITEMS[c.to]).map(c => {
-		const a = ITEMS[c.from].group.position.clone(), b = ITEMS[c.to].group.position.clone(), key = cableKey(c);
-		const mid = ROUTES[key] ? ROUTES[key].map(p => V(...p)) : c.y != null ? [V(a.x, c.y, a.z), V(b.x, c.y, b.z)] : [V(a.x, b.y, a.z)];
+		const a = ITEMS[c.from].group.position.clone(), b = ITEMS[c.to].group.position.clone(), id = cableId(c);
+		const mid = ROUTES[id] ? ROUTES[id].map(p => V(...p)) : c.y != null ? [V(a.x, c.y, a.z), V(b.x, c.y, b.z)] : [V(a.x, b.y, a.z)];
 		const pts = [a, ...mid, b];
 		const path = new THREE.CurvePath();
 		for (let i = 1; i < pts.length; i++) if (pts[i].distanceTo(pts[i - 1]) > 1e-4) path.add(new THREE.LineCurve3(pts[i - 1], pts[i]));
@@ -317,7 +317,7 @@ function rebuildCables(keepHandles) {
 			if (c.ac) s.material.color.set(0xffd28a);
 			cableGroup.add(s); return { s, t: i / n };
 		});
-		return { ...c, key, a, b, mid, path, mat, dots };
+		return { ...c, id, a, b, mid, path, mat, dots };
 	});
 	if (!keepHandles) onCablesBuilt();
 }
@@ -382,11 +382,11 @@ const editor = (() => {
 	const handles = new THREE.Group(); van.add(handles);
 	const HANDLE_GEO = new THREE.BoxGeometry(0.09, 0.09, 0.09), HANDLE_MAT = new THREE.MeshBasicMaterial({ color: 0xffd28a, transparent: true, depthTest: false, fog: false });   // transparent queue + renderOrder: drawn last, on top of the body
 	const handleMesh = () => selH && handles.children.find(m => m.userData.key === selH.key && m.userData.idx === selH.idx);
-	const cableOf = key => CABLES.find(c => c.key === key);
+	const cableOf = id => CABLES.find(c => c.id === id);
 	function buildHandles() {
 		handles.clear();
 		if (!on) return;
-		for (const c of CABLES) c.mid.forEach((p, idx) => { const m = new THREE.Mesh(HANDLE_GEO, HANDLE_MAT); m.position.copy(p); m.renderOrder = 10; m.userData = { key: c.key, idx }; handles.add(m); });
+		for (const c of CABLES) c.mid.forEach((p, idx) => { const m = new THREE.Mesh(HANDLE_GEO, HANDLE_MAT); m.position.copy(p); m.renderOrder = 10; m.userData = { key: c.id, idx }; handles.add(m); });
 		if (selH) { const m = handleMesh(); if (m) tc.attach(m); else select(null); }
 	}
 	onCablesBuilt = buildHandles;

@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- Vehicle view: cable flow animation works again (broken in v0.1.4 by the cable editor)
+
 ## v0.1.4
 - Layout editor: cable routes can be edited (drag bends, add or remove them, reset to automatic); saved with the layout
 
