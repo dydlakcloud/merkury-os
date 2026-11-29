@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>Power System · Vehicle</title>
+<script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js" } }</script>
+<style>
+:root { --fg: #f4f4f4; --dim: #b0b0b0; --faint: #707070; --line: rgba(255,255,255,.18); --line2: rgba(255,255,255,.40); --bad: #ff5a4d; --ease: cubic-bezier(.2,.8,.2,1); }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: #000; color: var(--fg); height: 100%; overflow: hidden; }
+body { font: 400 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+#scene { position: fixed; inset: 0; }
+.label { font-size: 11.5px; font-weight: 600; letter-spacing: .24em; text-transform: uppercase; color: var(--dim); }
+.mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+.unit { color: var(--dim); margin-left: 3px; font-size: .55em; }
+
+header { position: fixed; top: 0; left: 0; right: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 24px 40px; background: linear-gradient(#000 30%, transparent); pointer-events: none; }
+header > * { pointer-events: auto; }
+.brand h1 { font-size: 16px; font-weight: 700; letter-spacing: .42em; }
+nav { display: flex; gap: 2px; border: 1px solid var(--line); }
+nav a { color: var(--dim); text-decoration: none; font-size: 11.5px; font-weight: 600; letter-spacing: .24em; padding: 8px 16px; transition: color .3s, background .3s; }
+nav a.on { color: #000; background: var(--fg); }
+nav a:not(.on):hover { color: var(--fg); }
+.pill { display: flex; align-items: center; gap: 8px; font-size: 11.5px; font-weight: 600; letter-spacing: .22em; color: var(--dim); }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); }
+.dot.ok { background: var(--fg); box-shadow: 0 0 10px rgba(255,255,255,.7); }
+
+/* bottom HUD */
+.hud { position: fixed; left: 40px; right: 40px; bottom: 28px; z-index: 5; display: grid; grid-template-columns: 1.4fr repeat(4, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); }
+.hud > div { background: rgba(0,0,0,.82); backdrop-filter: blur(8px); padding: 14px 18px; }
+.hud .v { font-size: 30px; font-weight: 400; margin-top: 4px; line-height: 1.1; }
+.hud .s { font-size: 12px; font-weight: 500; letter-spacing: .14em; text-transform: uppercase; color: var(--dim); margin-top: 2px; }
+.socbar { height: 3px; background: var(--line); margin-top: 10px; position: relative; overflow: hidden; }
+.socbar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--fg); box-shadow: 0 0 10px #fff; transition: width 1.2s var(--ease); }
+
+/* 3D labels (CSS2DRenderer) */
+.tag { pointer-events: none; transform: translateY(-14px); text-align: center; white-space: nowrap; transition: opacity .5s; }
+.tag .n { font-size: 10px; font-weight: 600; letter-spacing: .22em; text-transform: uppercase; color: var(--dim); }
+.tag .val { font-size: 15px; font-weight: 500; color: var(--fg); text-shadow: 0 0 8px #000, 0 0 2px #000; }
+.tag.idle .val { color: var(--faint); }
+.tag::after { content: ""; display: block; width: 1px; height: 12px; margin: 3px auto 0; background: var(--line2); }
+
+#coord { position: fixed; top: 84px; left: 40px; z-index: 6; display: none; padding: 8px 12px; border: 1px solid var(--line2); background: #000; font-size: 13px; }
+#boot { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; background: #000; transition: opacity .9s var(--ease); }
+#boot.gone { opacity: 0; pointer-events: none; }
+
+@media (max-width: 900px) {
+	header { padding: 16px; flex-wrap: wrap; }
+	.pill { display: none; }
+	.hud { left: 12px; right: 12px; bottom: 12px; grid-template-columns: 1fr 1fr; }
+	.hud > div:first-child { grid-column: 1 / -1; }
+	.hud .v { font-size: 24px; }
+}
+</style>
+</head>
+<body>
+<div id="boot"><div class="label" style="color:var(--fg)">Acquiring signal</div></div>
+<div id="scene"></div>
+
+<header>
+	<div class="brand"><h1>POWER SYSTEM</h1></div>
+	<nav><a href="index.html">OVERVIEW</a><a class="on" href="van.html">VEHICLE</a></nav>
+	<div class="pill"><span class="dot" id="dLink"></span>LINK</div>
+</header>
+
+<div id="coord" class="mono"></div>
+
+<section class="hud">
+	<div><div class="label">House battery</div><div class="v"><b id="hSoc">—</b><span class="unit">%</span></div><div class="s" id="hState">—</div><div class="socbar"><i id="hBar" style="width:0"></i></div></div>
+	<div><div class="label">Solar</div><div class="v"><b id="hSolar">—</b><span class="unit">W</span></div></div>
+	<div><div class="label">AC charger</div><div class="v"><b id="hAc">—</b><span class="unit">W</span></div></div>
+	<div><div class="label">DC-DC</div><div class="v"><b id="hDcdc">—</b><span class="unit">W</span></div></div>
+	<div><div class="label">DC loads</div><div class="v"><b id="hLoads">—</b><span class="unit">W</span></div></div>
+</section>
+
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "./vendor/three/OrbitControls.js";
+import { CSS2DRenderer, CSS2DObject } from "./vendor/three/CSS2DRenderer.js";
+import { get, insts, startLive, snapshot, CHG, FLUID } from "./js/live.js";
+
+/* =====================================================================================
+   VEHICLE: Fiat Ducato L4H3 (2018). Body built from a side profile at real dimensions.
+   Van frame (meters): x = 0 at REAR bumper -> 6.363 at front, y = up from ground,
+   z = + right side (sliding door), - left side (driver).
+   ===================================================================================== */
+const VAN = { length: 6.363, width: 2.05, height: 2.764, wheelbase: 4.035, rearAxle: 1.30, wheelR: 0.36 };
+
+/* =====================================================================================
+   LAYOUT: where each device sits and how cables run. PLACEHOLDER POSITIONS until the
+   owner marks the real ones (open van.html?edit=1 and click the model to read x/y/z).
+   key = live power value driving the flow animation (see snapshot() in js/live.js).
+   ===================================================================================== */
+const LAYOUT = {
+	devices: {
+		solar:   { name: "Solar panel",    pos: [2.6, 2.80, 0.0],  size: [1.65, 0.035, 1.0], kind: "panel" },
+		mppt:    { name: "MPPT",           pos: [1.05, 1.45, 0.95], size: [0.13, 0.19, 0.07] },
+		battery: { name: "House battery",  pos: [0.75, 0.68, 0.45], size: [0.52, 0.24, 0.24], kind: "battery" },
+		ip22:    { name: "AC charger",     pos: [0.85, 1.05, -0.94], size: [0.24, 0.10, 0.17] },
+		shore:   { name: "Shore power",    pos: [2.0, 1.05, -1.03], size: [0.10, 0.10, 0.03] },
+		orion:   { name: "DC-DC",          pos: [1.30, 0.95, -0.94], size: [0.13, 0.10, 0.07] },
+		starter: { name: "Starter battery", pos: [5.65, 0.48, -0.55], size: [0.28, 0.19, 0.17] },
+		loads:   { name: "DC loads",       pos: [1.55, 1.50, 0.95], size: [0.26, 0.18, 0.06] },
+		venus:   { name: "Venus GX",       pos: [1.05, 1.75, 0.95], size: [0.09, 0.03, 0.06] },
+	},
+	tanks: [   // matched to Venus tank sensors by fluid type
+		{ fluid: 1, name: "Fresh water", pos: [3.3, 0.33, -0.45], size: [0.70, 0.22, 0.45] },
+		{ fluid: 2, name: "Waste water", pos: [2.4, 0.33, 0.45], size: [0.60, 0.20, 0.40] },
+	],
+	// cables: route = waypoints between device centers (auto L-route at height y if omitted)
+	cables: [
+		{ from: "solar",   to: "mppt",    key: "solarW", y: 2.62 },
+		{ from: "mppt",    to: "battery", key: "solarW" },
+		{ from: "shore",   to: "ip22",    key: "acW", ac: true, y: 1.05 },
+		{ from: "ip22",    to: "battery", key: "acW" },
+		{ from: "starter", to: "orion",   key: "dcdcW", y: 0.42 },
+		{ from: "orion",   to: "battery", key: "dcdcW" },
+		{ from: "battery", to: "loads",   key: "loadsW" },
+	],
+};
+
+/* ================= renderer / scene ================= */
+const host = document.getElementById("scene");
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setClearColor(0x000000);
+host.appendChild(renderer.domElement);
+const labels = new CSS2DRenderer();
+labels.domElement.style.cssText = "position:absolute;inset:0;pointer-events:none";
+host.appendChild(labels.domElement);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0x000000, 11, 26);
+const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 100);
+camera.position.set(7.8, 4.6, 7.2);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 1.15, 0);
+Object.assign(controls, { enableDamping: true, dampingFactor: 0.06, minDistance: 4, maxDistance: 18, maxPolarAngle: Math.PI * 0.48, autoRotate: true, autoRotateSpeed: 0.35 });
+let idleTimer;
+controls.addEventListener("start", () => { controls.autoRotate = false; clearTimeout(idleTimer); });
+controls.addEventListener("end", () => { idleTimer = setTimeout(() => controls.autoRotate = true, 10000); });
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.5));
+const sun = new THREE.DirectionalLight(0xffffff, 0.9); sun.position.set(4, 8, 5); scene.add(sun);
+
+const grid = new THREE.GridHelper(30, 60, 0x2a2a2a, 0x161616);
+scene.add(grid);
+
+// van group: shift so the van frame (x from rear) is centered on the origin
+const van = new THREE.Group();
+van.position.x = -VAN.length / 2;
+scene.add(van);
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+
+/* ================= body ================= */
+const EDGE = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 });
+const EDGE_DIM = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35 });
+function edges(geom, mat = EDGE, angle = 20) { return new THREE.LineSegments(new THREE.EdgesGeometry(geom, angle), mat); }
+
+(function buildBody() {
+	const L = VAN.length, a0 = Math.asin(0.06 / 0.42);
+	const s = new THREE.Shape();
+	s.moveTo(0, 0.42);
+	s.lineTo(0, 2.66); s.quadraticCurveTo(0, 2.764, 0.10, 2.764);              // rear top
+	s.lineTo(4.62, 2.764); s.quadraticCurveTo(4.86, 2.764, 4.96, 2.62);        // high roof end
+	s.lineTo(5.24, 2.12);                                                      // fairing to cab roof
+	s.lineTo(5.88, 1.30);                                                      // windshield
+	s.quadraticCurveTo(6.27, 1.16, 6.34, 1.00);                                // hood
+	s.lineTo(L, 0.42);                                                         // nose
+	s.lineTo(5.33 + 0.42, 0.42); s.absarc(5.33, 0.36, 0.42, a0, Math.PI - a0, false);          // front arch
+	s.lineTo(VAN.rearAxle + 0.42, 0.42); s.absarc(VAN.rearAxle, 0.36, 0.42, a0, Math.PI - a0, false); // rear arch
+	s.lineTo(0, 0.42);
+	const g = new THREE.ExtrudeGeometry(s, { depth: VAN.width - 0.08, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.04, bevelSegments: 2, curveSegments: 18 });
+	g.translate(0, 0, -(VAN.width - 0.08) / 2);
+	const skin = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x0c0c0c, metalness: 0.4, roughness: 0.55, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }));
+	van.add(skin, edges(g, EDGE, 28));
+
+	// detail lines: windows, doors, seams (both sides where symmetric)
+	const lines = [];
+	const side = (z, pts) => lines.push(pts.map(([x, y]) => V(x, y, z)));
+	for (const z of [-1.03, 1.03]) {
+		side(z, [[5.02, 1.36], [5.02, 2.02], [5.22, 2.10], [5.80, 1.36], [5.02, 1.36]]);    // cab side window
+		side(z, [[4.66, 0.50], [4.66, 2.10]]);                                              // cab door rear edge
+		side(z, [[0.02, 1.62], [4.62, 1.62]]);                                              // body character line
+	}
+	side(1.03, [[2.95, 0.50], [2.95, 2.30], [4.55, 2.30], [4.55, 0.50]]);                  // sliding door
+	lines.push([V(-0.005, 0.45, 0), V(-0.005, 2.65, 0)]);                                  // rear door split
+	lines.push([V(-0.005, 1.55, -0.92), V(-0.005, 2.55, -0.92), V(-0.005, 2.55, -0.08), V(-0.005, 1.55, -0.08), V(-0.005, 1.55, -0.92)]);
+	lines.push([V(-0.005, 1.55, 0.08), V(-0.005, 2.55, 0.08), V(-0.005, 2.55, 0.92), V(-0.005, 1.55, 0.92), V(-0.005, 1.55, 0.08)]);
+	for (const pts of lines) van.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), EDGE_DIM));
+
+	// lights + mirrors
+	const glow = (c, i) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: i });
+	for (const z of [-0.88, 0.88]) {
+		const tail = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.42, 0.12), glow(0xff3b30, 0.9)); tail.position.set(-0.01, 1.05, z); van.add(tail);
+		const head = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.08, 0.30), glow(0xffffff, 0.9)); head.position.set(L - 0.10, 1.00, z * 0.92); van.add(head);
+		const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.30, 0.18), glow(0x222222, 1)); mirror.position.set(5.70, 1.55, Math.sign(z) * 1.15); van.add(mirror, edges(mirror.geometry).translateX(5.70).translateY(1.55).translateZ(Math.sign(z) * 1.15));
+	}
+	// wheels
+	const tire = new THREE.CylinderGeometry(VAN.wheelR, VAN.wheelR, 0.22, 40, 1);
+	tire.rotateX(Math.PI / 2);
+	const rim = new THREE.TorusGeometry(0.22, 0.012, 8, 40);
+	for (const x of [VAN.rearAxle, VAN.rearAxle + VAN.wheelbase]) for (const z of [-0.88, 0.88]) {
+		const w = new THREE.Mesh(tire, new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.9 }));
+		w.position.set(x, VAN.wheelR, z); van.add(w);
+		const e = edges(tire, EDGE_DIM, 30); e.position.copy(w.position); van.add(e);
+		const r = new THREE.Mesh(rim, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6 }));
+		r.position.set(x, VAN.wheelR, z + Math.sign(z) * 0.115); van.add(r);
+	}
+})();
+
+/* ================= devices ================= */
+const DEV = {};
+function makeTag(name) {
+	const el = document.createElement("div"); el.className = "tag";
+	el.innerHTML = `<div class="n"></div><div class="val"></div>`;
+	el.querySelector(".n").textContent = name;
+	return { obj: new CSS2DObject(el), el, val: el.querySelector(".val") };
+}
+for (const [id, d] of Object.entries(LAYOUT.devices)) {
+	const g = new THREE.BoxGeometry(...d.size);
+	const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x1a1a1a, emissive: 0xffffff, emissiveIntensity: 0.0, transparent: true, opacity: 0.9 }));
+	mesh.position.set(...d.pos);
+	const outline = edges(g, EDGE, 1); outline.position.copy(mesh.position);
+	van.add(mesh, outline);
+	const tag = makeTag(d.name); tag.obj.position.set(d.pos[0], d.pos[1] + d.size[1] / 2 + 0.05, d.pos[2]); van.add(tag.obj);
+	DEV[id] = { ...d, mesh, tag };
+	if (d.kind === "panel") {   // solar cell grid on the panel
+		const pts = [], [w, , h] = d.size;
+		for (let i = 1; i < 6; i++) pts.push(V(-w / 2 + i * w / 6, 0.02, -h / 2), V(-w / 2 + i * w / 6, 0.02, h / 2));
+		for (let i = 1; i < 3; i++) pts.push(V(-w / 2, 0.02, -h / 2 + i * h / 3), V(w / 2, 0.02, -h / 2 + i * h / 3));
+		const cells = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), EDGE_DIM); cells.position.set(...d.pos); van.add(cells);
+	}
+	if (d.kind === "battery") {   // inner fill = state of charge
+		const fill = new THREE.Mesh(new THREE.BoxGeometry(d.size[0] - 0.03, 1, d.size[2] - 0.03), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 }));
+		fill.position.set(d.pos[0], d.pos[1] - d.size[1] / 2, d.pos[2]); van.add(fill);
+		DEV[id].fill = fill;
+		mesh.material.opacity = 0.35;
+	}
+}
+const TANKS = LAYOUT.tanks.map(t => {
+	const g = new THREE.BoxGeometry(...t.size);
+	const box = edges(g, EDGE_DIM, 1); box.position.set(...t.pos); van.add(box);
+	const fill = new THREE.Mesh(new THREE.BoxGeometry(t.size[0] - 0.02, 1, t.size[2] - 0.02), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35 }));
+	fill.position.set(t.pos[0], t.pos[1] - t.size[1] / 2, t.pos[2]); van.add(fill);
+	const tag = makeTag(t.name); tag.obj.position.set(t.pos[0], t.pos[1] + t.size[1] / 2 + 0.05, t.pos[2]); van.add(tag.obj);
+	return { ...t, fill, tag };
+});
+
+/* ================= cables + flowing particles ================= */
+const halo = (() => {   // soft additive glow sprite
+	const c = document.createElement("canvas"); c.width = c.height = 64;
+	const x = c.getContext("2d"), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+	gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(0.25, "rgba(255,255,255,.55)"); gr.addColorStop(1, "rgba(255,255,255,0)");
+	x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
+	return new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
+})();
+const CABLES = LAYOUT.cables.map(c => {
+	const a = V(...DEV[c.from].pos), b = V(...DEV[c.to].pos);
+	const pts = c.route ? c.route.map(p => V(...p)) : c.y != null ? [a, V(a.x, c.y, a.z), V(b.x, c.y, b.z), b] : [a, V(a.x, b.y, a.z), b];
+	const path = new THREE.CurvePath();
+	for (let i = 1; i < pts.length; i++) path.add(new THREE.LineCurve3(pts[i - 1], pts[i]));
+	const geo = new THREE.BufferGeometry().setFromPoints(pts);
+	const mat = new THREE.LineBasicMaterial({ color: c.ac ? 0xffd28a : 0xffffff, transparent: true, opacity: 0.18 });
+	const line = new THREE.Line(geo, mat); van.add(line);
+	const n = Math.max(4, Math.round(path.getLength() * 3));
+	const dots = Array.from({ length: n }, (_, i) => {
+		const s = new THREE.Sprite(halo.clone()); s.scale.setScalar(0.09);
+		if (c.ac) s.material.color.set(0xffd28a);
+		van.add(s); return { s, t: i / n };
+	});
+	return { ...c, path, mat, dots };
+});
+
+/* ================= edit mode: click the van to read coordinates ================= */
+if (new URLSearchParams(location.search).has("edit")) {
+	const ray = new THREE.Raycaster(), coord = document.getElementById("coord");
+	coord.style.display = "block"; coord.textContent = "Click the model to read x / y / z";
+	renderer.domElement.addEventListener("click", e => {
+		const r = renderer.domElement.getBoundingClientRect();
+		ray.setFromCamera({ x: (e.clientX - r.left) / r.width * 2 - 1, y: -(e.clientY - r.top) / r.height * 2 + 1 }, camera);
+		const hit = ray.intersectObjects(van.children.filter(o => o.isMesh), false)[0];
+		if (!hit) return;
+		const p = van.worldToLocal(hit.point.clone());
+		coord.textContent = `x ${p.x.toFixed(2)}  y ${p.y.toFixed(2)}  z ${p.z.toFixed(2)}   (x from rear, z + = right side)`;
+		console.log("van point", p.x.toFixed(2), p.y.toFixed(2), p.z.toFixed(2));
+	});
+}
+
+/* ================= live data ================= */
+const $ = id => document.getElementById(id);
+let S = snapshot();
+startLive({
+	onLink: ok => $("dLink").className = "dot" + (ok ? " ok" : ""),
+	onFirstData: () => $("boot").classList.add("gone"),
+});
+const W = n => Math.round(Math.abs(n || 0));
+function render() {
+	S = snapshot();
+	const charging = S.i > 0.5, discharging = S.i < -0.5;
+	const chg = insts("charger").map(k => get("charger", k, "State")).find(s => s > 0);
+	$("hSoc").textContent = S.soc ?? "—";
+	$("hBar").style.width = (S.soc || 0) + "%";
+	$("hState").textContent = (charging ? "Charging" + (CHG[chg] ? " · " + CHG[chg] : "") : discharging ? "Discharging" : "Idle") + (S.batW != null ? ` · ${W(S.batW)} W` : "");
+	$("hSolar").textContent = W(S.solarW); $("hAc").textContent = W(S.acW); $("hDcdc").textContent = W(S.dcdcW); $("hLoads").textContent = W(S.loadsW);
+
+	const small = innerWidth < 900;   // phones: only label what is active, to avoid clutter
+	const tagSet = (id, txt, active) => {
+		const t = DEV[id]?.tag; if (!t) return;
+		t.val.textContent = txt; t.el.classList.toggle("idle", !active);
+		t.el.style.opacity = small && !active && id !== "battery" ? 0 : 1;
+	};
+	tagSet("solar", `${W(S.solarW)} W`, S.solarW >= 2);
+	tagSet("mppt", `${W(S.solarW)} W`, S.solarW >= 2);
+	tagSet("ip22", chg != null ? `${W(S.acW)} W · ${CHG[chg] || ""}` : "off", S.acW >= 2);
+	tagSet("shore", S.acW >= 2 ? "connected" : "—", S.acW >= 2);
+	tagSet("orion", `${W(S.dcdcW)} W`, S.dcdcW >= 2);
+	const dk = insts("dcdc")[0];
+	tagSet("starter", get("dcdc", dk, "Dc/In/V") != null ? `${get("dcdc", dk, "Dc/In/V").toFixed(2)} V` : "—", true);
+	tagSet("loads", `${W(S.loadsW)} W`, S.loadsW >= 2);
+	tagSet("venus", "online", true);
+	tagSet("battery", `${S.soc ?? "—"}% · ${S.v != null ? S.v.toFixed(2) : "—"} V`, true);
+
+	const b = DEV.battery;
+	if (b?.fill && S.soc != null) { const h = Math.max(0.005, (b.size[1] - 0.03) * S.soc / 100); b.fill.userData.h = h; }
+	TANKS.forEach(t => {
+		const k = insts("tank").find(k => get("tank", k, "FluidType") === t.fluid), lvl = k != null ? get("tank", k, "Level") : null;
+		t.tag.val.textContent = lvl != null ? `${Math.round(lvl)}%` : "—";
+		t.fill.userData.h = Math.max(0.005, (t.size[1] - 0.02) * (lvl || 0) / 100);
+	});
+}
+setInterval(render, 500);
+
+/* ================= animation loop ================= */
+const clock = new THREE.Clock();
+function resize() {
+	const w = host.clientWidth, h = host.clientHeight;
+	renderer.setSize(w, h); labels.setSize(w, h);
+	camera.aspect = w / h;
+	const portrait = camera.aspect < 1;
+	camera.fov = portrait ? 46 : 34;
+	controls.target.y = portrait ? 0.5 : 1.15;   // keep the van above the HUD on phones
+	camera.updateProjectionMatrix();
+	if (portrait) {   // back off until the van's length (~8 m with margin) fits the narrow horizontal field of view
+		const hf = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * camera.aspect);
+		const need = 4.0 / Math.tan(hf / 2);
+		controls.maxDistance = Math.max(18, need * 1.4);
+		const dir = camera.position.clone().sub(controls.target).normalize();   // compute before moving the camera
+		camera.position.copy(controls.target).addScaledVector(dir, need);
+	}
+	const d = camera.position.distanceTo(controls.target);   // fog relative to viewing distance
+	scene.fog.near = d * 1.0; scene.fog.far = d * 2.6;
+}
+addEventListener("resize", resize); resize();
+
+function lerpFill(m) {   // ease fill height (unit-height box scaled in y), standing on its base
+	if (m.userData.base == null) { m.userData.base = m.position.y; m.scale.y = 0.001; }
+	if (m.userData.h == null) return;
+	m.scale.y += (m.userData.h - m.scale.y) * 0.06;
+	m.position.y = m.userData.base + m.scale.y / 2;
+}
+renderer.setAnimationLoop(() => {
+	const dt = Math.min(0.05, clock.getDelta()), t = clock.elapsedTime;
+	CABLES.forEach(c => {
+		const w = Math.abs(S[c.key] || 0), on = w >= 2;
+		c.mat.opacity += ((on ? 0.75 : 0.14) - c.mat.opacity) * 0.08;
+		const speed = on ? 0.06 + Math.min(0.45, Math.log10(1 + w) * 0.12) : 0;
+		c.dots.forEach(d => {
+			d.t = (d.t + speed * dt) % 1;
+			d.s.position.copy(c.path.getPointAt(d.t));
+			d.s.material.opacity += ((on ? 0.25 + 0.75 * Math.sin(d.t * Math.PI) : 0) - d.s.material.opacity) * 0.15;
+		});
+	});
+	// device "activity" glow
+	const act = { solar: S.solarW, mppt: S.solarW, ip22: S.acW, shore: S.acW, orion: S.dcdcW, loads: S.loadsW, battery: S.batW };
+	for (const [id, w] of Object.entries(act)) if (DEV[id]) {
+		const m = DEV[id].mesh.material, target = Math.abs(w || 0) >= 2 ? 0.25 + 0.15 * Math.sin(t * 2.4) : 0.02;
+		m.emissiveIntensity += (target - m.emissiveIntensity) * 0.1;
+	}
+	if (DEV.battery?.fill) lerpFill(DEV.battery.fill);
+	TANKS.forEach(tk => lerpFill(tk.fill));
+	controls.update();
+	renderer.render(scene, camera);
+	labels.render(scene, camera);
+});
+</script>
+</body>
+</html>
