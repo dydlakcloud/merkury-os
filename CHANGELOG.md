@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.1.3
 - History 24H: older 15-minute VRM rows are drawn as a line instead of disappearing between 1-minute buckets
 - Overview adapts to the installation: tiles only for devices that exist, new tiles for MultiPlus/Quattro, Phoenix inverters, alternators and AC loads
 - Cells panel shows all cells (8S/16S) or min/max cell voltage for Lynx/Pylontech-type BMSes; remaining capacity from any BMS or a shunt's consumed Ah
