@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.1.4
 - Layout editor: cable routes can be edited (drag bends, add or remove them, reset to automatic); saved with the layout
 
 ## v0.1.3
