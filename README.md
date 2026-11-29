@@ -19,7 +19,7 @@ Further down are the panels for longer-term questions:
 
 ![Vehicle view](docs/screenshots/vehicle.png)
 
-The Vehicle tab is a 3D model of the van with each device where it is mounted. Hover a device for its live values; power flows along the cables. The layout editor lets you move, resize and rotate devices, and saves the result on the device.
+The Vehicle tab is a 3D model of the van with each device where it is mounted. Only devices Venus reports are drawn, and every tank gets its own box. Hover a device for its live values; power flows along the cables. The layout editor lets you move, resize and rotate devices, and saves the result on the device.
 
 <img src="docs/screenshots/mobile.png" alt="Overview on a phone" width="280">
 
@@ -84,7 +84,7 @@ The UI works anywhere the Venus web interface is reachable. If you put it on the
 
 ## The 3D vehicle
 
-The current model is a Fiat Ducato L4H3, which also matches a Peugeot Boxer or Citroën Jumper of the same size. Device positions are stored per installation. Open the Vehicle tab, click EDIT LAYOUT, select a device and drag the arrows to move it, the cubes to resize it or the rings to rotate it, then click SAVE.
+The current model is a Fiat Ducato L4H3, which also matches a Peugeot Boxer or Citroën Jumper of the same size. Device positions are stored per installation. A newly detected device or tank starts at a default spot until you move it. Open the Vehicle tab, click EDIT LAYOUT, select a device and drag the arrows to move it, the cubes to resize it or the rings to rotate it, then click SAVE.
 
 More vehicles and devices are planned. Pull requests are welcome.
 

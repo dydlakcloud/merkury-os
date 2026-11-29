@@ -30,7 +30,8 @@ nav a:not(.on):hover { color: var(--fg); }
 .dot.ok { background: var(--fg); box-shadow: 0 0 10px rgba(255,255,255,.7); }
 
 /* bottom HUD */
-.hud { position: fixed; left: 40px; right: 40px; bottom: 28px; z-index: 5; display: grid; grid-template-columns: 1.4fr repeat(4, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); }
+.hud { position: fixed; left: 40px; right: 40px; bottom: 28px; z-index: 5; display: grid; grid-template-columns: 1.4fr; grid-auto-columns: 1fr; grid-auto-flow: column; gap: 1px; background: var(--line); border: 1px solid var(--line); }
+.hud > div[hidden] { display: none; }
 .hud > div { background: rgba(0,0,0,.82); backdrop-filter: blur(8px); padding: 14px 18px; }
 .hud .v { font-size: 30px; font-weight: 400; margin-top: 4px; line-height: 1.1; }
 .hud .s { font-size: 12px; font-weight: 500; letter-spacing: .14em; text-transform: uppercase; color: var(--dim); margin-top: 2px; }
@@ -69,7 +70,7 @@ nav a:not(.on):hover { color: var(--fg); }
 
 @media (max-width: 900px) {
 	header { padding: 16px; flex-wrap: wrap; }
-	.hud { left: 12px; right: 12px; bottom: 12px; grid-template-columns: 1fr 1fr; }
+	.hud { left: 12px; right: 12px; bottom: 12px; grid-template-columns: 1fr 1fr; grid-auto-flow: row; }
 	.hud > div:first-child { grid-column: 1 / -1; }
 	.hud .v { font-size: 24px; }
 }
@@ -103,10 +104,13 @@ nav a:not(.on):hover { color: var(--fg); }
 
 <section class="hud">
 	<div><div class="label">House battery</div><div class="v"><b id="hSoc">—</b><span class="unit">%</span></div><div class="s" id="hState">—</div><div class="socbar"><i id="hBar" style="width:0"></i></div></div>
-	<div><div class="label">Solar</div><div class="v"><b id="hSolar">—</b><span class="unit">W</span></div></div>
-	<div><div class="label">AC charger</div><div class="v"><b id="hAc">—</b><span class="unit">W</span></div></div>
-	<div><div class="label">DC-DC</div><div class="v"><b id="hDcdc">—</b><span class="unit">W</span></div></div>
-	<div><div class="label">DC loads</div><div class="v"><b id="hLoads">—</b><span class="unit">W</span></div></div>
+	<div hidden><div class="label">Solar</div><div class="v"><b id="hSolar">—</b><span class="unit">W</span></div></div>
+	<div hidden><div class="label">AC charger</div><div class="v"><b id="hAc">—</b><span class="unit">W</span></div></div>
+	<div hidden><div class="label">DC-DC</div><div class="v"><b id="hDcdc">—</b><span class="unit">W</span></div></div>
+	<div hidden><div class="label">Alternator</div><div class="v"><b id="hAlt">—</b><span class="unit">W</span></div></div>
+	<div hidden><div class="label">Inverter</div><div class="v"><b id="hInv">—</b><span class="unit">W</span></div></div>
+	<div hidden><div class="label">DC loads</div><div class="v"><b id="hLoads">—</b><span class="unit">W</span></div></div>
+	<div hidden><div class="label">AC loads</div><div class="v"><b id="hAcl">—</b><span class="unit">W</span></div></div>
 </section>
 
 <script type="module">
@@ -114,7 +118,7 @@ import * as THREE from "three";
 import { OrbitControls } from "./vendor/three/OrbitControls.js";
 import { CSS2DRenderer, CSS2DObject } from "./vendor/three/CSS2DRenderer.js";
 import { TransformControls } from "./vendor/three/TransformControls.js";
-import { get, insts, startLive, snapshot, CHG, FLUID } from "./js/live.js?v=4";
+import { get, insts, startLive, snapshot, CHG, VEBUS, FLUID } from "./js/live.js?v=4";
 import { buildVan, VAN } from "./js/vanmodel.js?v=2";
 
 /* =====================================================================================
@@ -139,11 +143,15 @@ const LAYOUT = {
 		starter: { name: "Starter battery", pos: [5.65, 0.48, -0.55], size: [0.28, 0.19, 0.17] },
 		loads:   { name: "DC loads",       pos: [1.55, 1.50, 0.95], size: [0.26, 0.18, 0.06] },
 		venus:   { name: "Venus GX",       pos: [1.05, 1.75, 0.95], size: [0.09, 0.03, 0.06] },
+		inverter: { name: "Inverter/charger", pos: [0.45, 1.00, -0.92], size: [0.42, 0.26, 0.16] },
+		alternator: { name: "Alternator",  pos: [5.85, 0.75, -0.25], size: [0.18, 0.15, 0.15] },
+		acloads: { name: "AC loads",       pos: [2.6, 1.20, -1.02], size: [0.12, 0.08, 0.04] },
 	},
-	tanks: [   // matched to Venus tank sensors by fluid type
+	tanks: [   // defaults for the first fresh and waste tank; any other tank takes a free tankSlots place
 		{ fluid: 1, name: "Fresh water", pos: [3.3, 0.33, -0.45], size: [0.70, 0.22, 0.45] },
 		{ fluid: 2, name: "Waste water", pos: [2.4, 0.33, 0.45], size: [0.60, 0.20, 0.40] },
 	],
+	tankSlots: [[4.2, 0.33, 0.45], [4.2, 0.33, -0.45], [1.6, 0.33, 0.0], [3.3, 0.33, 0.45], [2.4, 0.33, -0.45], [4.9, 0.33, 0.0]],
 	// cables: route = waypoints between device centers (auto L-route at height y if omitted)
 	cables: [
 		{ from: "solar",   to: "mppt",    key: "solarW", y: 2.50 },
@@ -153,6 +161,10 @@ const LAYOUT = {
 		{ from: "starter", to: "orion",   key: "dcdcW", y: 0.42 },
 		{ from: "orion",   to: "battery", key: "dcdcW" },
 		{ from: "battery", to: "loads",   key: "loadsW" },
+		{ from: "shore",   to: "inverter", key: "invChg", ac: true, y: 1.05 },
+		{ from: "inverter", to: "battery", key: "invW", signed: true },   // + charging, - inverting (flow reverses)
+		{ from: "inverter", to: "acloads", key: "acLoadW", ac: true, y: 1.20 },
+		{ from: "alternator", to: "battery", key: "altW", y: 0.42 },
 	],
 };
 
@@ -200,9 +212,32 @@ van.add(buildVan("xray"));
 // Every item is a THREE.Group positioned at its centre (van frame). The saved layout only stores
 // { pos, size } per item id; everything else comes from LAYOUT defaults.
 const DEV = {}, TANKS = [];
-const ITEM_DEFAULTS = { ...LAYOUT.devices };
-LAYOUT.tanks.forEach(t => { ITEM_DEFAULTS[t.fluid === 1 ? "fresh" : t.fluid === 2 ? "waste" : "tank" + t.fluid] = { ...t, kind: "tank" }; });
+let savedLayout = {};   // last layout from the Pi, including items this installation does not show right now
 const ITEMS = {};   // id -> item
+// Which items exist follows the installation: a device only appears once Venus reports it, and every
+// Venus tank gets its own box. Ids stay stable ("fresh", "waste", "tank<fluid>[-n]") so saved positions stick.
+let WANT = { battery: LAYOUT.devices.battery, venus: LAYOUT.devices.venus };
+function wanted(S) {
+	const has = svc => insts(svc).length > 0, d = LAYOUT.devices, w = { battery: d.battery, venus: d.venus };
+	const add = (...ids) => ids.forEach(id => w[id] = d[id]);
+	if (has("solarcharger")) add("solar", "mppt");
+	if (has("charger")) add("ip22", "shore");
+	if (has("dcdc")) add("orion", "starter");
+	if (S.altW != null || has("alternator")) add("alternator", "starter");
+	if (has("vebus") || has("inverter")) add("inverter");
+	if (has("vebus")) add("shore");
+	if (S.acLoadW != null) add("acloads");
+	if (S.loadsRaw != null) add("loads");
+	const seen = {}; let slot = 0;
+	for (const k of insts("tank")) {
+		const fluid = get("tank", k, "FluidType"), n = seen[fluid] = (seen[fluid] ?? -1) + 1;
+		const id = n === 0 && fluid === 1 ? "fresh" : n === 0 && fluid === 2 ? "waste" : `tank${fluid}` + (n ? `-${n + 1}` : "");
+		const def = n === 0 && LAYOUT.tanks.find(t => t.fluid === fluid);
+		const name = get("tank", k, "CustomName") || FLUID[fluid] || "Tank";
+		w[id] = def ? { ...def, name, inst: k, kind: "tank" } : { fluid, name, inst: k, kind: "tank", pos: LAYOUT.tankSlots[slot++ % LAYOUT.tankSlots.length], size: [0.5, 0.2, 0.35] };
+	}
+	return w;
+}
 function makeTag(name) {
 	const el = document.createElement("div"); el.className = "tag";
 	el.innerHTML = `<div class="n"></div><div class="val"></div>`;
@@ -237,8 +272,8 @@ function buildItem(id, d) {
 }
 function placeItems(layout = {}) {   // (re)build all items from defaults + saved overrides
 	for (const it of Object.values(ITEMS)) { it.group.traverse(o => o.isCSS2DObject && o.element.remove()); van.remove(it.group); }
-	for (const k of Object.keys(DEV)) delete DEV[k]; TANKS.length = 0;
-	for (const [id, def] of Object.entries(ITEM_DEFAULTS)) {
+	for (const k of Object.keys(DEV)) delete DEV[k]; for (const k of Object.keys(ITEMS)) delete ITEMS[k]; TANKS.length = 0;
+	for (const [id, def] of Object.entries(WANT)) {
 		const o = layout[id] || {};
 		ITEMS[id] = buildItem(id, { ...def, pos: o.pos || def.pos, size: o.size || def.size, rot: o.rot || def.rot || [0, 0, 0] });
 		if (def.kind === "tank") TANKS.push(ITEMS[id]); else DEV[id] = ITEMS[id];
@@ -278,7 +313,7 @@ function rebuildCables() {
 placeItems();
 
 /* ================= labels: status dots by default, details on hover / tap / LABELS ================= */
-const LABEL_PRIORITY = ["battery", "solar", "ip22", "orion", "loads", "mppt", "starter", "shore", "venus", "fresh", "waste"];
+const LABEL_PRIORITY = ["battery", "solar", "inverter", "ip22", "orion", "alternator", "loads", "acloads", "mppt", "starter", "shore", "venus", "fresh", "waste"];
 const lab = { all: false, hover: null, pinned: null, selected: null };
 try { lab.all = localStorage.getItem("vanLabelsAll") === "1"; } catch { /* storage unavailable */ }
 const labelsBtn = document.getElementById("labelsBtn");
@@ -386,7 +421,7 @@ const editor = (() => {
 		if (sel) tc.attach(target());
 	};
 	$e("[data-a=save]").onclick = () => {
-		const json = JSON.stringify(currentLayout());
+		const json = JSON.stringify({ ...savedLayout, ...currentLayout() });   // keeps positions of devices not reported right now
 		if (!live.write("merkury", "0", "Ui/Layout", json)) { status("not connected — not saved"); return; }
 		status("saving…"); lastSaved = json;
 	};
@@ -403,13 +438,13 @@ const editor = (() => {
 	}
 	let lastSaved = null;
 	return {
-		toggle, tc, select,
+		toggle, tc, select, get selected() { return sel?.id; },
 		get dirty() { return dirty; },
 		// a layout arrived from the Pi
 		remote(json) {
-			if (json === lastSaved) { dirty = false; status("saved on the Pi ✓"); lastSaved = null; return; }
+			if (json === lastSaved) { dirty = false; status("saved on the Pi ✓"); lastSaved = null; savedLayout = JSON.parse(json); return; }
 			if (on && dirty) return;   // don't clobber unsaved edits
-			try { const id = sel?.id; placeItems(JSON.parse(json)); if (id) select(id); status("loaded from the Pi"); } catch { /* ignore malformed */ }
+			try { const id = sel?.id; savedLayout = JSON.parse(json); placeItems(savedLayout); if (id && ITEMS[id]) select(id); status("loaded from the Pi"); } catch { /* ignore malformed */ }
 		},
 	};
 })();
@@ -426,13 +461,25 @@ let lastLayout = null;   // saved layout published by the Merkury service (merku
 setInterval(() => { const j = get("merkury", "0", "Ui/Layout"); if (j && j !== lastLayout) { lastLayout = j; editor.remote(j); } }, 500);
 const W = n => Math.round(Math.abs(n || 0));
 function render() {
-	S = snapshot();
+	const vb = insts("vebus")[0], inv = insts("inverter")[0], base = snapshot();
+	const invW = vb != null ? base.vebusW : inv != null ? -(get("inverter", inv, "Ac/Out/L1/P") ?? 0) : null;
+	S = { ...base, invW, invChg: Math.max(0, invW || 0) };
+
+	const want = wanted(S), sig = Object.entries(want).map(([id, d]) => id + (d.name || "")).join("|");
+	if (sig !== render.sig) {   // installation changed (devices discovered): rebuild, keeping current and saved positions
+		render.sig = sig; const selId = editor.selected;
+		WANT = want; placeItems({ ...savedLayout, ...currentLayout() });
+		if (selId) editor.select(ITEMS[selId] ? selId : null);
+	}
+
 	const charging = S.i > 0.5, discharging = S.i < -0.5;
 	const chg = insts("charger").map(k => get("charger", k, "State")).find(s => s > 0);
 	$("hSoc").textContent = S.soc ?? "—";
 	$("hBar").style.width = (S.soc || 0) + "%";
 	$("hState").textContent = (charging ? "Charging" + (CHG[chg] ? " · " + CHG[chg] : "") : discharging ? "Discharging" : "Idle") + (S.batW != null ? ` · ${W(S.batW)} W` : "");
-	$("hSolar").textContent = W(S.solarW); $("hAc").textContent = W(S.acW); $("hDcdc").textContent = W(S.dcdcW); $("hLoads").textContent = W(S.loadsW);
+	const hud = (id, on, v) => { $(id).closest(".hud > div").hidden = !on; $(id).textContent = W(v); };
+	hud("hSolar", !!want.solar, S.solarW); hud("hAc", !!want.ip22, S.acW); hud("hDcdc", !!want.orion, S.dcdcW); hud("hAlt", !!want.alternator, S.altW);
+	hud("hInv", !!want.inverter, S.invW); hud("hLoads", !!want.loads, S.loadsRaw); hud("hAcl", !!want.acloads, S.acLoadW);
 
 	const tagSet = (id, txt, active) => {
 		const t = DEV[id]?.tag; if (!t) return;
@@ -442,19 +489,24 @@ function render() {
 	tagSet("solar", `${W(S.solarW)} W`, S.solarW >= 2);
 	tagSet("mppt", `${W(S.solarW)} W`, S.solarW >= 2);
 	tagSet("ip22", chg != null ? `${W(S.acW)} W · ${CHG[chg] || ""}` : "off", S.acW >= 2);
-	tagSet("shore", S.acW >= 2 ? "connected" : "—", S.acW >= 2);
+	const shoreOn = S.acW >= 2 || (vb != null && [3, 4, 5, 8, 10].includes(get("vebus", vb, "State")));
+	tagSet("shore", shoreOn ? "connected" : "—", shoreOn);
 	tagSet("orion", `${W(S.dcdcW)} W`, S.dcdcW >= 2);
 	const dk = insts("dcdc")[0];
 	const sv = get("dcdc", dk, "Dc/In/V");
 	tagSet("starter", sv != null ? `${sv.toFixed(2)} V` : "—", sv > 13.2);   // glows while the alternator charges it
-	tagSet("loads", `${W(S.loadsW)} W`, S.loadsW >= 2);
+	tagSet("alternator", `${W(S.altW)} W`, S.altW >= 2);
+	if (DEV.inverter) DEV.inverter.tag.el.querySelector(".n").textContent = vb != null ? "Inverter/charger" : "Inverter";
+	tagSet("inverter", `${W(S.invW)} W · ${vb != null ? VEBUS[get("vebus", vb, "State")] || "" : S.invW < -2 ? "Inverting" : "Off"}`, Math.abs(S.invW || 0) >= 2);
+	tagSet("acloads", `${W(S.acLoadW)} W`, S.acLoadW >= 2);
+	tagSet("loads", `${W(S.loadsRaw)} W`, S.loadsRaw >= 2);
 	tagSet("venus", "online", true);
 	tagSet("battery", `${S.soc ?? "—"}% · ${S.v != null ? S.v.toFixed(2) : "—"} V`, Math.abs(S.i || 0) > 0.5);
 
 	const b = DEV.battery;
 	if (b?.fill && S.soc != null) { const h = Math.max(0.005, (b.size[1] - 0.03) * S.soc / 100); b.fill.userData.h = h; }
 	TANKS.forEach(t => {
-		const k = insts("tank").find(k => get("tank", k, "FluidType") === t.fluid), lvl = k != null ? get("tank", k, "Level") : null;
+		const lvl = get("tank", t.inst, "Level");
 		t.tag.val.textContent = lvl != null ? `${Math.round(lvl)}%` : "—";
 		t.fill.userData.h = Math.max(0.005, (t.size[1] - 0.02) * (lvl || 0) / 100);
 	});
@@ -497,12 +549,12 @@ renderer.setAnimationLoop(() => {
 		const speed = on ? 0.06 + Math.min(0.45, Math.log10(1 + w) * 0.12) : 0;
 		c.dots.forEach(d => {
 			d.t = (d.t + speed * dt) % 1;
-			d.s.position.copy(c.path.getPointAt(d.t));
+			d.s.position.copy(c.path.getPointAt(c.signed && S[c.key] < 0 ? 1 - d.t : d.t));
 			d.s.material.opacity += ((on ? 0.25 + 0.75 * Math.sin(d.t * Math.PI) : 0) - d.s.material.opacity) * 0.15;
 		});
 	});
 	// device "activity" glow
-	const act = { solar: S.solarW, mppt: S.solarW, ip22: S.acW, shore: S.acW, orion: S.dcdcW, loads: S.loadsW, battery: S.batW };
+	const act = { solar: S.solarW, mppt: S.solarW, ip22: S.acW, shore: (S.acW || 0) + (S.invChg || 0), orion: S.dcdcW, loads: S.loadsRaw, battery: S.batW, inverter: S.invW, alternator: S.altW, acloads: S.acLoadW };
 	for (const [id, w] of Object.entries(act)) if (DEV[id]) {
 		const m = DEV[id].mesh.material, target = Math.abs(w || 0) >= 2 ? 0.25 + 0.15 * Math.sin(t * 2.4) : 0.02;
 		m.emissiveIntensity += (target - m.emissiveIntensity) * 0.1;

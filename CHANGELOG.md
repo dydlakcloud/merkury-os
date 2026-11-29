@@ -6,6 +6,8 @@
 - Cells panel shows all cells (8S/16S) or min/max cell voltage for Lynx/Pylontech-type BMSes; remaining capacity from any BMS or a shunt's consumed Ah
 - Temperature sensors listed with the tanks; DC loads show "Not measured" instead of 0 W when Venus has no DC system configured
 - Status of several MPPTs or DC-DC chargers comes from the first active one
+- Vehicle view follows the installation: devices appear only when Venus reports them, with new items for an inverter/charger, alternator and AC loads; every tank is drawn, named after its sensor
+- Saving the layout keeps the positions of devices that are offline at that moment (e.g. a BLE device out of range)
 
 ## v0.1.2
 - Navbar: removed the system subtitle and the Link, BMS and Calibration indicators; tabs are centered
