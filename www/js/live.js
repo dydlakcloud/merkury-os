@@ -63,9 +63,12 @@ export function startLive({ onLink = () => {}, onFirstData = () => {} } = {}) {
 		const n = s => `N/${portal}/${s}`;
 		mqtt.sub([n("system/0/Dc/#"), n("system/0/SystemState/State"), n("battery/+/Soc"), n("battery/+/Voltages/#"),
 			n("battery/+/System/#"), n("battery/+/ProductName"), n("battery/+/Info/ChargeMode"), n("battery/+/Capacity"),
-			n("battery/+/InstalledCapacity"), n("battery/+/History/ChargeCycles"), n("battery/+/TimeToGo"),
+			n("battery/+/InstalledCapacity"), n("battery/+/History/ChargeCycles"), n("battery/+/TimeToGo"), n("battery/+/ConsumedAmphours"),
 			n("charger/+/#"), n("dcdc/+/#"), n("solarcharger/+/Yield/Power"), n("solarcharger/+/State"),
-			n("solarcharger/+/Pv/V"), n("solarcharger/+/History/Daily/0/Yield"), n("tank/+/#"), n("merkury/0/#")]);
+			n("solarcharger/+/Pv/V"), n("solarcharger/+/History/Daily/0/Yield"), n("tank/+/#"), n("merkury/0/#"),
+			n("system/0/Ac/Consumption/#"), n("vebus/+/ProductName"), n("vebus/+/State"), n("inverter/+/ProductName"), n("inverter/+/State"),
+			n("inverter/+/Ac/Out/L1/P"), n("alternator/+/ProductName"), n("temperature/+/Temperature"), n("temperature/+/TemperatureType"),
+			n("temperature/+/CustomName")]);
 		// Venus only publishes while keepalives arrive; first one requests a full republish
 		mqtt.pub(`R/${portal}/keepalive`, "");
 		clearInterval(keepTimer);
@@ -90,6 +93,9 @@ export const localTs = s => s.replace(/(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d(?::\d\d)?
 export const NEXT = { "teraz (podniesione napięcie ładowania)": "active now", "jeszcze nie": "never", "wyłączony": "off" };
 export const fmtDur = s => { if (!s || s < 0) return ""; const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}m`; };
 export const CHG = { 0: "Off", 1: "Low power", 2: "Fault", 3: "Bulk", 4: "Absorption", 5: "Float", 6: "Storage", 7: "Equalize", 11: "Power supply", 245: "Starting", 247: "Equalize", 252: "Ext. control" };
+// vebus (MultiPlus/Quattro) states that differ from the charger ones
+export const VEBUS = { ...CHG, 8: "Passthru", 9: "Inverting", 10: "Assisting" };
+export const TEMP_TYPE = { 0: "Battery", 1: "Fridge", 2: "Temperature", 3: "Room", 4: "Outdoor", 5: "Water heater", 6: "Freezer" };
 export const FLUID = { 0: "Fuel", 1: "Fresh water", 2: "Waste water", 3: "Live well", 4: "Oil", 5: "Black water", 6: "Gasoline", 7: "Diesel", 8: "LPG", 9: "LNG", 10: "Hydraulic oil", 11: "Raw water" };
 
 /* ================= derived system snapshot (same numbers in every view) ================= */
@@ -98,10 +104,15 @@ export function snapshot() {
 	const bats = insts("battery");
 	const bms = bats.find(k => get("battery", k, "Voltages/Cell1") != null);
 	const bmv = bats.find(k => /BMV|SmartShunt/i.test(get("battery", k, "ProductName") || ""));
+	// battery with a capacity figure: per-cell BMS first, then any BMS/monitor that reports one (Lynx, Pylontech, ...)
+	const capBat = bms ?? bats.find(k => get("battery", k, "InstalledCapacity") != null);
+	const acPh = [1, 2, 3].map(n => sys(`Ac/Consumption/L${n}/Power`)).filter(v => v != null);
 	return {
 		solarW: sys("Dc/Pv/Power") ?? 0, acW: sys("Dc/Charger/Power") ?? 0, dcdcW: sum("dcdc", "Dc/0/Power"),
 		loadsW: sys("Dc/System/Power") ?? 0, batW: sys("Dc/Battery/Power"), soc: sys("Dc/Battery/Soc"),
 		v: sys("Dc/Battery/Voltage"), i: sys("Dc/Battery/Current"), t: sys("Dc/Battery/Temperature"),
-		ttg: sys("Dc/Battery/TimeToGo"), loadsA: sys("Dc/System/Current"), bms, bmv,
+		ttg: sys("Dc/Battery/TimeToGo"), loadsA: sys("Dc/System/Current"), bms, bmv, capBat,
+		loadsRaw: sys("Dc/System/Power"),   // null when "Has DC system" is off: unknown, not zero
+		vebusW: sys("Dc/Vebus/Power"), altW: sys("Dc/Alternator/Power"), acLoadW: acPh.length ? acPh.reduce((a, b) => a + b, 0) : null,
 	};
 }

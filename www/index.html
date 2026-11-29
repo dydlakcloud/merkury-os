@@ -68,6 +68,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .node .v { font-size: 42px; font-weight: 400; letter-spacing: -.01em; margin-top: 6px; line-height: 1.05; }
 .node .s { margin-top: 6px; font-size: 12px; font-weight: 500; letter-spacing: .14em; text-transform: uppercase; color: var(--dim); min-height: 15px; }
 .node.idle .v { color: var(--faint); }
+.node[hidden] { display: none; }
 
 /* battery hero */
 .hero { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; }
@@ -104,6 +105,10 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .cell .fill { position: absolute; left: 0; right: 0; bottom: 0; background: var(--fg); transition: height 1.2s var(--ease); box-shadow: 0 0 12px rgba(255,255,255,.35); }
 .cell.min .fill { background: #bdbdbd; }
 .cell .cv { font-size: 13px; font-weight: 500; }
+.cells.dense { height: auto; gap: 10px 4px; }
+.cells.dense .cell { height: 62px; gap: 4px; }
+.cells.dense .cv { font-size: 9.5px; }
+.cells[data-mode="minmax"], .cells[data-mode="none"] { display: block; height: auto; }
 .delta { margin-top: 14px; font-size: 12px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
 
 .tank { margin-bottom: 16px; }
@@ -188,9 +193,11 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 		<svg id="flow"></svg>
 
 		<div class="col left">
-			<div class="node rise" id="nSolar" style="animation-delay:.25s"><div class="label">Solar</div><div class="v"><b data-k="solarW">0</b><span class="unit">W</span></div><div class="s" id="sSolar"></div></div>
-			<div class="node rise" id="nAc" style="animation-delay:.35s"><div class="label">AC charger</div><div class="v"><b data-k="acW">0</b><span class="unit">W</span></div><div class="s" id="sAc"></div></div>
-			<div class="node rise" id="nDcdc" style="animation-delay:.45s"><div class="label">DC-DC charger</div><div class="v"><b data-k="dcdcW">0</b><span class="unit">W</span></div><div class="s" id="sDcdc"></div></div>
+			<div class="node rise" id="nSolar" hidden style="animation-delay:.25s"><div class="label">Solar</div><div class="v"><b data-k="solarW">0</b><span class="unit">W</span></div><div class="s" id="sSolar"></div></div>
+			<div class="node rise" id="nAc" hidden style="animation-delay:.35s"><div class="label">AC charger</div><div class="v"><b data-k="acW">0</b><span class="unit">W</span></div><div class="s" id="sAc"></div></div>
+			<div class="node rise" id="nDcdc" hidden style="animation-delay:.45s"><div class="label">DC-DC charger</div><div class="v"><b data-k="dcdcW">0</b><span class="unit">W</span></div><div class="s" id="sDcdc"></div></div>
+			<div class="node rise" id="nAlt" hidden style="animation-delay:.5s"><div class="label">Alternator</div><div class="v"><b data-k="altW">0</b><span class="unit">W</span></div><div class="s" id="sAlt"></div></div>
+			<div class="node rise" id="nInv" hidden style="animation-delay:.55s"><div class="label" id="lInv">Inverter/charger</div><div class="v"><b data-k="invAbs">0</b><span class="unit">W</span></div><div class="s" id="sInv"></div></div>
 		</div>
 
 		<div class="hero rise" style="animation-delay:.15s">
@@ -224,6 +231,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 
 		<div class="col right">
 			<div class="node rise" id="nLoads" style="animation-delay:.55s"><div class="label">DC loads</div><div class="v"><b data-k="loadsW">0</b><span class="unit">W</span></div><div class="s" id="sLoads"></div></div>
+			<div class="node rise" id="nAcLoads" hidden style="animation-delay:.6s"><div class="label">AC loads</div><div class="v"><b data-k="acLoadW">0</b><span class="unit">W</span></div><div class="s" id="sAcLoads"></div></div>
 		</div>
 	</section>
 
@@ -242,7 +250,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 			<div class="row"><span class="k">BMS / BMV SoC</span><span class="val" id="cMon">—</span></div>
 		</div>
 		<div class="panel">
-			<h2 class="label">Tanks</h2>
+			<h2 class="label" id="tankTitle">Tanks</h2>
 			<div id="tanks"><div class="row"><span class="k">No sensors</span></div></div>
 		</div>
 		<div class="panel">
@@ -299,8 +307,8 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 </div>
 
 <script type="module">
-import { D, get, insts, sum, startLive, localTs, NEXT, fmtDur, CHG, FLUID } from "./js/live.js?v=3";
-import { initInsights } from "./js/insights.js?v=7";
+import { D, get, insts, sum, startLive, snapshot, localTs, NEXT, fmtDur, CHG, VEBUS, FLUID, TEMP_TYPE } from "./js/live.js?v=4";
+import { initInsights } from "./js/insights.js?v=8";
 
 /* ================= helpers ================= */
 const $ = id => document.getElementById(id);
@@ -340,18 +348,23 @@ $("arc").style.strokeDashoffset = CIRC;
 
 /* ================= energy flow (SVG paths + particles) ================= */
 const flow = $("flow"), NS = "http://www.w3.org/2000/svg";
-const links = [   // [node id, key of power target, direction into battery = +1]
+const links = [   // node id, power target key, direction into battery = +1 (signed: follows the sign of the value)
 	{ from: "nSolar", key: "solarW", dir: 1 },
 	{ from: "nAc", key: "acW", dir: 1 },
 	{ from: "nDcdc", key: "dcdcW", dir: 1 },
+	{ from: "nAlt", key: "altW", dir: 1 },
+	{ from: "nInv", key: "invW", signed: true },   // + charging the battery, - inverting from it
 	{ from: "nLoads", key: "loadsW", dir: -1 },
 ];
+let flowReady = false, flowSig = "";
 function layoutFlow() {
 	flow.innerHTML = "";
 	const sr = flow.getBoundingClientRect(), ring = $("ring").getBoundingClientRect();
 	const cx = ring.left + ring.width / 2 - sr.left, cy = ring.top + ring.height / 2 - sr.top, R = ring.width * 150 / 360;
 	links.forEach(L => {
-		const n = $(L.from).getBoundingClientRect(), left = L.dir > 0;
+		L.path = null;
+		if ($(L.from).hidden) return;
+		const n = $(L.from).getBoundingClientRect(), left = $(L.from).closest(".col").classList.contains("left");
 		const x1 = left ? n.right - sr.left : n.left - sr.left, y1 = n.top + n.height / 2 - sr.top;
 		const ang = Math.atan2(y1 - cy, x1 - cx), x2 = cx + R * Math.cos(ang), y2 = cy + R * Math.sin(ang);
 		const mx = (x1 + x2) / 2, d = `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`;
@@ -377,7 +390,7 @@ function animateFlow(now) {
 		// sources flow toward battery; loads flow away from it
 		L.dots.forEach(d => {
 			d.t = (d.t + speed * dt) % 1;
-			const along = L.dir > 0 ? d.t : 1 - d.t, pt = L.path.getPointAtLength(along * L.len);
+			const along = (L.signed ? targets[L.key] > 0 : L.dir > 0) ? d.t : 1 - d.t, pt = L.path.getPointAtLength(along * L.len);
 			d.el.setAttribute("cx", pt.x); d.el.setAttribute("cy", pt.y);
 			d.el.style.opacity = on ? Math.sin(d.t * Math.PI) : 0;
 		});
@@ -385,45 +398,64 @@ function animateFlow(now) {
 	requestAnimationFrame(animateFlow);
 }
 addEventListener("resize", () => { clearTimeout(layoutFlow.t); layoutFlow.t = setTimeout(layoutFlow, 150); });
-setTimeout(() => { layoutFlow(); requestAnimationFrame(animateFlow); }, 1200);   // after rise-in animation
+setTimeout(() => { layoutFlow(); flowReady = true; requestAnimationFrame(animateFlow); }, 1200);   // after rise-in animation
 
 /* ================= render ================= */
 function render() {
-	const sys = p => get("system", "0", p);
-	const bats = insts("battery"), bms = bats.find(k => get("battery", k, "Voltages/Cell1") != null);
-	const bmv = bats.find(k => /BMV|SmartShunt/i.test(get("battery", k, "ProductName") || ""));
-
-	const soc = sys("Dc/Battery/Soc"), I = sys("Dc/Battery/Current");
+	const sys = p => get("system", "0", p), S = snapshot(), { bms, bmv, capBat } = S;
+	const first = (svc, path) => insts(svc).map(k => get(svc, k, path)).find(v => v > 0);   // first active instance
+	const vb = insts("vebus")[0], inv = insts("inverter")[0];
+	const invW = vb != null ? S.vebusW : inv != null ? -(get("inverter", inv, "Ac/Out/L1/P") ?? 0) : null;
+	const soc = S.soc, I = S.i;
 	Object.assign(targets, {
-		solarW: sys("Dc/Pv/Power") ?? 0, acW: sys("Dc/Charger/Power") ?? 0, dcdcW: sum("dcdc", "Dc/0/Power"),
-		loadsW: sys("Dc/System/Power") ?? 0, batW: sys("Dc/Battery/Power"), soc, v: sys("Dc/Battery/Voltage"), i: I,
-		t: sys("Dc/Battery/Temperature"),
+		solarW: S.solarW, acW: S.acW, dcdcW: S.dcdcW, altW: S.altW ?? 0, invW: invW ?? 0, invAbs: invW != null ? Math.abs(invW) : null,
+		loadsW: S.loadsRaw, acLoadW: S.acLoadW, batW: S.batW, soc, v: S.v, i: I, t: S.t,
 	});
 
 	// ring + state
 	if (soc != null) $("arc").style.strokeDashoffset = CIRC * (1 - Math.max(0, Math.min(100, soc)) / 100);
 	const charging = I > 0.5, discharging = I < -0.5;
 	$("ring").className = "ring" + (charging ? " charging" : discharging ? " discharging" : "");
-	const chg = insts("charger").map(k => get("charger", k, "State")).find(s => s > 0);
-	const stage = CHG[chg] || CHG[insts("solarcharger").map(k => get("solarcharger", k, "State")).find(s => s > 0)] || "";
+	const vbState = vb != null ? get("vebus", vb, "State") : null;
+	const stage = CHG[first("charger", "State")] || CHG[first("solarcharger", "State")] || CHG[first("dcdc", "State")] || ([3, 4, 5].includes(vbState) ? CHG[vbState] : "");
 	text("state", charging ? `Charging${stage ? " · " + stage : ""}` : discharging ? "Discharging" : "Idle");
-	const ttg = sys("Dc/Battery/TimeToGo");
+	const ttg = S.ttg;
 	text("ttg", ttg ? (charging ? "Full in " : "Empty in ") + fmtDur(ttg) : "");
 
-	// nodes
-	const setNode = (id, w, sub) => { $(id).classList.toggle("active", Math.abs(w) >= 2); $(id).classList.toggle("idle", Math.abs(w) < 2); text("s" + id.slice(1), sub); };
-	const pvV = insts("solarcharger").map(k => get("solarcharger", k, "Pv/V")).find(v => v != null);
-	setNode("nSolar", targets.solarW, CHG[insts("solarcharger").map(k => get("solarcharger", k, "State"))[0]] ?? "");
-	setNode("nAc", targets.acW, chg != null ? (CHG[chg] || "") : "Not connected");
-	const dk = insts("dcdc")[0], dState = get("dcdc", dk, "State"), off = get("dcdc", dk, "DeviceOffReason");
-	setNode("nDcdc", targets.dcdcW, dk == null ? "Not connected" : dState > 0 ? CHG[dState] : (off & 0x80 ? "Standby · engine off" : off & 1 ? "No input" : "Off"));
-	setNode("nLoads", targets.loadsW, sys("Dc/System/Current") != null ? `${sys("Dc/System/Current").toFixed(1)} A` : "");
+	// nodes: one per kind of device actually present
+	const show = (id, on) => { $(id).hidden = !on; return on; };
+	const setNode = (id, w, sub) => { $(id).classList.toggle("active", Math.abs(w || 0) >= 2); $(id).classList.toggle("idle", Math.abs(w || 0) < 2); text("s" + id.slice(1), sub); };
+	const many = (svc, label) => { const n = insts(svc).length; return n > 1 ? `${n} ${label} · ` : ""; };
+	const stageOf = svc => CHG[first(svc, "State")] || "Off";
+	if (show("nSolar", insts("solarcharger").length > 0)) setNode("nSolar", S.solarW, many("solarcharger", "MPPT") + stageOf("solarcharger"));
+	if (show("nAc", insts("charger").length > 0)) setNode("nAc", S.acW, many("charger", "chargers") + stageOf("charger"));
+	if (show("nDcdc", insts("dcdc").length > 0)) {
+		const dk = insts("dcdc").find(k => get("dcdc", k, "State") > 0) ?? insts("dcdc")[0], dState = get("dcdc", dk, "State"), off = get("dcdc", dk, "DeviceOffReason");
+		setNode("nDcdc", S.dcdcW, many("dcdc", "units") + (dState > 0 ? CHG[dState] : off & 0x80 ? "Standby · engine off" : off & 1 ? "No input" : "Off"));
+	}
+	if (show("nAlt", S.altW != null || insts("alternator").length > 0)) setNode("nAlt", S.altW, (S.altW || 0) >= 2 ? "Charging" : "Idle");
+	if (show("nInv", invW != null)) {
+		text("lInv", vb != null ? "Inverter/charger" : "Inverter");
+		setNode("nInv", invW, vb != null ? (VEBUS[vbState] || (invW > 2 ? "Charging" : invW < -2 ? "Inverting" : "Off")) : (invW < -2 ? "Inverting" : "Off"));
+	}
+	setNode("nLoads", S.loadsRaw, S.loadsRaw == null ? "Not measured" : S.loadsA != null ? `${S.loadsA.toFixed(1)} A` : "");
+	if (show("nAcLoads", S.acLoadW != null)) setNode("nAcLoads", S.acLoadW, "");
+	const sig = [...document.querySelectorAll(".stage .node")].map(n => n.hidden ? 0 : 1).join("");
+	if (sig !== flowSig) { flowSig = sig; if (flowReady) layoutFlow(); }
 
-	// cells
-	if (bms != null) {
-		const cv = [1, 2, 3, 4].map(n => get("battery", bms, "Voltages/Cell" + n)).filter(v => v != null);
-		const lo = Math.min(...cv), hi = Math.max(...cv), box = $("cells");
-		if (box.children.length !== cv.length) box.innerHTML = cv.map((_, n) => `<div class="cell"><div class="bar"><div class="fill"></div></div><div class="cv mono"></div></div>`).join("");
+	// cells: every cell a BMS reports; min/max only for BMSes that publish just those
+	const box = $("cells");
+	const cv = [];
+	if (bms != null) for (let n = 1; n <= 32; n++) { const v = get("battery", bms, "Voltages/Cell" + n); if (v == null) break; cv.push(v); }
+	const mm = capBat != null ? [get("battery", capBat, "System/MinCellVoltage"), get("battery", capBat, "System/MaxCellVoltage")] : [null, null];
+	if (cv.length) {
+		const lo = Math.min(...cv), hi = Math.max(...cv);
+		if (box.dataset.mode !== "cells" + cv.length) {
+			box.dataset.mode = "cells" + cv.length;
+			box.classList.toggle("dense", cv.length > 8);
+			box.style.gridTemplateColumns = `repeat(${Math.min(cv.length, 8)}, 1fr)`;
+			box.innerHTML = cv.map(() => `<div class="cell"><div class="bar"><div class="fill"></div></div><div class="cv mono"></div></div>`).join("");
+		}
 		cv.forEach((v, n) => {   // scale 2.9 V (empty) .. 3.6 V (full)
 			const c = box.children[n]; c.classList.toggle("min", v === lo && hi - lo > 0.005);
 			c.querySelector(".fill").style.height = Math.max(2, Math.min(100, (v - 2.9) / 0.7 * 100)) + "%";
@@ -431,10 +463,25 @@ function render() {
 		});
 		const dmv = Math.round((hi - lo) * 1000);
 		text("delta", `Δ ${dmv} mV`, dmv > 50 ? "bad" : dmv > 20 ? "warn" : "");
-		text("eRem", `${(get("battery", bms, "Capacity") ?? 0).toFixed(0)} / ${(get("battery", bms, "InstalledCapacity") ?? 0).toFixed(0)} Ah`);
-		text("eCyc", String(get("battery", bms, "History/ChargeCycles") ?? "—"));
-		text("eMode", (get("battery", bms, "Info/ChargeMode") || "—").split("│")[0].trim());
+	} else {
+		const has = mm[0] != null && mm[1] != null, mode = has ? "minmax" : "none";
+		if (box.dataset.mode !== mode) {
+			box.dataset.mode = mode; box.classList.remove("dense"); box.style.gridTemplateColumns = "";
+			box.innerHTML = has ? `<div class="row"><span class="k">Lowest cell</span><span class="val mono"></span></div><div class="row"><span class="k">Highest cell</span><span class="val mono"></span></div>`
+				: `<div class="row"><span class="k">No cell data</span></div>`;
+		}
+		if (has) { box.children[0].lastChild.textContent = `${mm[0].toFixed(3)} V`; box.children[1].lastChild.textContent = `${mm[1].toFixed(3)} V`; }
+		const dmv = has ? Math.round((mm[1] - mm[0]) * 1000) : null;
+		text("delta", dmv != null ? `Δ ${dmv} mV` : "", dmv > 50 ? "bad" : dmv > 20 ? "warn" : "");
 	}
+
+	// remaining capacity: from the BMS when it knows it, otherwise what a shunt has counted
+	const capAh = capBat != null ? get("battery", capBat, "Capacity") : null, instAh = capBat != null ? get("battery", capBat, "InstalledCapacity") : null;
+	const used = bmv != null ? get("battery", bmv, "ConsumedAmphours") : null;
+	text("eRem", capAh != null && instAh != null ? `${capAh.toFixed(0)} / ${instAh.toFixed(0)} Ah` : used != null ? `${Math.abs(used).toFixed(0)} Ah used` : "—");
+	const cyc = [capBat, bmv].map(k => k != null ? get("battery", k, "History/ChargeCycles") : null).find(v => v != null);
+	text("eCyc", cyc != null ? String(cyc) : "—");
+	text("eMode", ((bms != null && get("battery", bms, "Info/ChargeMode")) || "—").split("│")[0].trim());
 
 	// calibration + watchdog
 	const wd = p => get("merkury", "0", p);
@@ -456,21 +503,31 @@ function render() {
 
 	// energy
 	const y = insts("solarcharger").reduce((a, k) => a + (get("solarcharger", k, "History/Daily/0/Yield") || 0), 0);
-	text("eYield", `${(y * 1000).toFixed(0)} Wh`);
+	const pvV = insts("solarcharger").map(k => get("solarcharger", k, "Pv/V")).find(v => v != null);
+	text("eYield", insts("solarcharger").length ? `${(y * 1000).toFixed(0)} Wh` : "—");
 	text("ePv", pvV != null ? `${pvV.toFixed(1)} V` : "—");
 
-	// tanks
-	const tk = insts("tank");
-	if (tk.length) {
-		const box = $("tanks");
-		if (box.children.length !== tk.length || box.querySelector(".row")) box.innerHTML = tk.map(() => `<div class="tank"><div class="hdr"><span></span><span class="mono"></span></div><div class="tbar"><i></i></div></div>`).join("");
-		tk.forEach((k, n) => {
-			const c = box.children[n], lvl = get("tank", k, "Level");
-			c.querySelector(".hdr span").textContent = get("tank", k, "CustomName") || FLUID[get("tank", k, "FluidType")] || "Tank";
-			c.querySelector(".hdr .mono").textContent = lvl != null ? `${Math.round(lvl)}%` : "—";
-			c.querySelector("i").style.width = (lvl || 0) + "%";
-		});
+	// tanks + temperature sensors
+	const tk = insts("tank"), tp = insts("temperature").filter(k => get("temperature", k, "Temperature") != null);
+	text("tankTitle", tk.length && tp.length ? "Tanks & sensors" : tp.length ? "Temperatures" : "Tanks");
+	const tbox = $("tanks"), tsig = `${tk.join()}|${tp.join()}`;
+	if (tbox.dataset.sig !== tsig) {
+		tbox.dataset.sig = tsig;
+		tbox.innerHTML = !tk.length && !tp.length ? `<div class="row"><span class="k">No sensors</span></div>`
+			: tk.map(() => `<div class="tank"><div class="hdr"><span></span><span class="mono"></span></div><div class="tbar"><i></i></div></div>`).join("")
+			+ tp.map(() => `<div class="row"><span class="k"></span><span class="val mono"></span></div>`).join("");
 	}
+	tk.forEach((k, n) => {
+		const c = tbox.children[n], lvl = get("tank", k, "Level");
+		c.querySelector(".hdr span").textContent = get("tank", k, "CustomName") || FLUID[get("tank", k, "FluidType")] || "Tank";
+		c.querySelector(".hdr .mono").textContent = lvl != null ? `${Math.round(lvl)}%` : "—";
+		c.querySelector("i").style.width = (lvl || 0) + "%";
+	});
+	tp.forEach((k, n) => {
+		const c = tbox.children[tk.length + n];
+		c.firstChild.textContent = get("temperature", k, "CustomName") || TEMP_TYPE[get("temperature", k, "TemperatureType")] || "Temperature";
+		c.lastChild.textContent = `${get("temperature", k, "Temperature").toFixed(1)} °C`;
+	});
 }
 setInterval(render, 500);
 setInterval(() => { $("clock").textContent = new Date().toLocaleTimeString("pl-PL", { hour12: false }); }, 1000);

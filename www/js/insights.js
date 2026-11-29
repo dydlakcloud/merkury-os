@@ -1,6 +1,6 @@
 // History charts, daily energy balance, autonomy + solar forecast, Pi health.
 // History rows come from monitor.py: /ui-data/history/<UTC date>.csv (1-minute rows).
-import { get, insts, snapshot, fmtDur } from "./live.js?v=3";
+import { get, insts, snapshot, fmtDur } from "./live.js?v=4";
 
 const $ = id => document.getElementById(id);
 const HIST_URL = "/merkury-data/history/";
@@ -159,7 +159,7 @@ async function loadForecast() {
 	} catch { forecast = null; }
 }
 function renderAutonomy(hist) {
-	const S = snapshot(), b = S.bms;
+	const S = snapshot(), b = S.capBat;
 	const remAh = b != null ? get("battery", b, "Capacity") : null, instAh = b != null ? get("battery", b, "InstalledCapacity") : null;
 	const remWh = remAh != null ? remAh * NOMINAL_V : null;
 	const day = withDuration(hist.filter(r => r.ts > Date.now() - 86400000 && r.loadsW != null && r.loadsW >= 0));

@@ -4,7 +4,9 @@ A dark dashboard for Victron Venus OS, made for a campervan and usable on any 12
 
 ![Overview](docs/screenshots/overview.png)
 
-The Overview tab shows where power is going right now. Solar, the AC charger and the DC-DC charger feed the battery ring on animated paths, and DC loads draw from it. Below that are cell voltages, tanks, calibration status and today's energy.
+The Overview tab shows where power is going right now. Each charging source feeds the battery ring on an animated path, and DC loads draw from it. Below that are cell voltages, tanks, calibration status and today's energy.
+
+Tiles appear only for devices Venus reports: solar chargers, AC chargers, DC-DC chargers, an alternator regulator, a MultiPlus/Quattro or Phoenix inverter, and AC loads. The Cells panel shows every cell a BMS publishes (4S to 16S), or the lowest and highest cell for BMSes that only report those. Tanks and temperature sensors are listed whatever their number.
 
 ![History, energy balance, autonomy and system](docs/screenshots/history.png)
 

@@ -2,6 +2,10 @@
 
 ## Unreleased
 - History 24H: older 15-minute VRM rows are drawn as a line instead of disappearing between 1-minute buckets
+- Overview adapts to the installation: tiles only for devices that exist, new tiles for MultiPlus/Quattro, Phoenix inverters, alternators and AC loads
+- Cells panel shows all cells (8S/16S) or min/max cell voltage for Lynx/Pylontech-type BMSes; remaining capacity from any BMS or a shunt's consumed Ah
+- Temperature sensors listed with the tanks; DC loads show "Not measured" instead of 0 W when Venus has no DC system configured
+- Status of several MPPTs or DC-DC chargers comes from the first active one
 
 ## v0.1.2
 - Navbar: removed the system subtitle and the Link, BMS and Calibration indicators; tabs are centered
