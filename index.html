@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>Power System</title>
+<style>
+:root {
+	--bg: #000;
+	--fg: #f4f4f4;
+	--dim: #b0b0b0;
+	--faint: #707070;
+	--line: rgba(255,255,255,.18);
+	--line2: rgba(255,255,255,.40);
+	--warn: #ffb547;
+	--bad: #ff5a4d;
+	--ease: cubic-bezier(.2,.8,.2,1);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: var(--bg); color: var(--fg); }
+body {
+	font: 400 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
+	font-variant-numeric: tabular-nums;
+	-webkit-font-smoothing: antialiased;
+	min-height: 100vh;
+	overflow-x: hidden;
+}
+/* faint blueprint grid + vignette */
+body::before {
+	content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+	background:
+		radial-gradient(ellipse at 50% 35%, transparent 0%, #000 75%),
+		linear-gradient(var(--line) 1px, transparent 1px) 0 0 / 64px 64px,
+		linear-gradient(90deg, var(--line) 1px, transparent 1px) 0 0 / 64px 64px;
+	opacity: .35;
+}
+.wrap { position: relative; z-index: 1; max-width: 1400px; margin: 0 auto; padding: 28px 40px 48px; }
+.label { font-size: 11.5px; font-weight: 600; letter-spacing: .24em; text-transform: uppercase; color: var(--dim); }
+.mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+.unit { color: var(--dim); font-weight: 400; margin-left: 4px; font-size: .5em; letter-spacing: .04em; }
+
+/* ---------- header ---------- */
+header { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding-bottom: 22px; border-bottom: 1px solid var(--line); }
+.brand { display: flex; align-items: baseline; gap: 18px; }
+.brand h1 { font-size: 16px; font-weight: 700; letter-spacing: .42em; }
+.brand .sub { font-size: 11.5px; font-weight: 500; letter-spacing: .24em; color: var(--dim); text-transform: uppercase; }
+.pills { display: flex; gap: 22px; }
+.pill { display: flex; align-items: center; gap: 8px; font-size: 11.5px; font-weight: 600; letter-spacing: .22em; text-transform: uppercase; color: var(--dim); }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); transition: background .4s; }
+.dot.ok { background: var(--fg); box-shadow: 0 0 10px rgba(255,255,255,.7); animation: breathe 2.4s ease-in-out infinite; }
+.dot.bad { background: var(--bad); box-shadow: 0 0 10px var(--bad); }
+.clock { font-size: 13px; letter-spacing: .12em; color: var(--fg); }
+@keyframes breathe { 50% { opacity: .35; } }
+
+/* ---------- stage: sources -> battery -> loads ---------- */
+.stage { position: relative; display: grid; grid-template-columns: 1fr 1.25fr 1fr; gap: 40px; align-items: center; padding: 44px 0 36px; min-height: 520px; }
+#flow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.col { display: flex; flex-direction: column; gap: 18px; position: relative; z-index: 2; }
+.col.right { justify-content: center; }
+.node { position: relative; border: 1px solid var(--line); background: rgba(0,0,0,.72); backdrop-filter: blur(6px); padding: 18px 20px 16px; transition: border-color .5s var(--ease); }
+.node::before, .node::after { content: ""; position: absolute; width: 8px; height: 8px; border-color: var(--line2); border-style: solid; }
+.node::before { top: -1px; left: -1px; border-width: 1px 0 0 1px; }
+.node::after { bottom: -1px; right: -1px; border-width: 0 1px 1px 0; }
+.node.active { border-color: var(--line2); }
+.node .v { font-size: 42px; font-weight: 400; letter-spacing: -.01em; margin-top: 6px; line-height: 1.05; }
+.node .s { margin-top: 6px; font-size: 12px; font-weight: 500; letter-spacing: .14em; text-transform: uppercase; color: var(--dim); min-height: 15px; }
+.node.idle .v { color: var(--faint); }
+
+/* battery hero */
+.hero { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; }
+.ring { position: relative; width: min(360px, 80vw); aspect-ratio: 1; }
+.ring svg { width: 100%; height: 100%; overflow: visible; }
+.ring .track { fill: none; stroke: var(--line); stroke-width: 1; }
+.ring .ticks line { stroke: var(--faint); stroke-width: 1; }
+.ring .arc { fill: none; stroke: var(--fg); stroke-width: 4; stroke-linecap: butt; transition: stroke-dashoffset 1.6s var(--ease); filter: drop-shadow(0 0 6px rgba(255,255,255,.45)); }
+.ring .sweep { fill: none; stroke: url(#sweepGrad); stroke-width: 3; opacity: 0; transition: opacity .8s; transform-origin: 180px 180px; }
+.ring.charging .sweep { opacity: 1; animation: spin 3.2s linear infinite; }
+.ring.discharging .sweep { opacity: .6; animation: spin 6s linear infinite reverse; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.ring .center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.soc { font-size: 100px; font-weight: 300; letter-spacing: -.03em; line-height: 1; }
+.soc .unit { font-size: 32px; }
+.state { margin-top: 12px; font-size: 12.5px; font-weight: 600; letter-spacing: .3em; text-transform: uppercase; }
+.ttg { margin-top: 6px; font-size: 12px; font-weight: 500; letter-spacing: .16em; color: var(--dim); text-transform: uppercase; }
+.readout { display: grid; grid-template-columns: repeat(4, auto); gap: 34px; margin-top: 26px; }
+.readout div { text-align: center; }
+.readout .n { font-size: 24px; font-weight: 400; margin-top: 4px; }
+
+/* ---------- panels ---------- */
+.panels { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); }
+.panel { background: #000; padding: 22px 22px 20px; min-height: 190px; }
+.panel h2 { margin-bottom: 18px; }
+.row { display: flex; justify-content: space-between; align-items: baseline; padding: 7px 0; border-bottom: 1px solid rgba(255,255,255,.09); font-size: 14px; font-weight: 500; }
+.row:last-child { border-bottom: 0; }
+.row .k { color: var(--dim); font-size: 13px; }
+.row .val { text-align: right; }
+
+.cells { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; align-items: end; height: 116px; }
+.cell { display: flex; flex-direction: column; align-items: center; height: 100%; justify-content: flex-end; gap: 8px; }
+.cell .bar { position: relative; width: 100%; max-width: 34px; flex: 1; border: 1px solid var(--line2); }
+.cell .fill { position: absolute; left: 0; right: 0; bottom: 0; background: var(--fg); transition: height 1.2s var(--ease); box-shadow: 0 0 12px rgba(255,255,255,.35); }
+.cell.min .fill { background: #bdbdbd; }
+.cell .cv { font-size: 13px; font-weight: 500; }
+.delta { margin-top: 14px; font-size: 12px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
+
+.tank { margin-bottom: 16px; }
+.tank .hdr { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 7px; }
+.tank .hdr span:first-child { color: var(--dim); letter-spacing: .14em; text-transform: uppercase; font-size: 10.5px; }
+.tbar { height: 3px; background: var(--line); position: relative; overflow: hidden; }
+.tbar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--fg); transition: width 1.2s var(--ease); }
+
+/* events */
+.events { margin-top: 1px; border: 1px solid var(--line); border-top: 0; padding: 18px 22px; }
+.events ol { list-style: none; margin-top: 12px; font-size: 12.5px; color: var(--dim); max-height: 132px; overflow: hidden; }
+.events li { padding: 3px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.events li:first-child { color: var(--fg); }
+
+/* boot animation */
+.rise { opacity: 0; transform: translateY(14px); animation: rise .9s var(--ease) forwards; }
+@keyframes rise { to { opacity: 1; transform: none; } }
+#boot { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; background: #000; transition: opacity .9s var(--ease); }
+#boot.gone { opacity: 0; pointer-events: none; }
+#boot .label { color: var(--fg); animation: breathe 1.6s infinite; }
+
+.warn { color: var(--warn) !important; }
+.bad { color: var(--bad) !important; }
+
+@media (max-width: 1000px) {
+	.wrap { padding: 20px 16px 36px; }
+	header { flex-wrap: wrap; }
+	.pills { order: 3; width: 100%; flex-wrap: wrap; gap: 14px; }
+	.stage { grid-template-columns: 1fr; gap: 18px; padding: 26px 0; min-height: 0; }
+	#flow { display: none; }
+	.hero { order: -1; margin-bottom: 8px; }
+	.col { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+	.node .v { font-size: 30px; }
+	.soc { font-size: 78px; }
+	.readout { gap: 18px; }
+	.panels { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 560px) {
+	.panels { grid-template-columns: 1fr; }
+	.readout { grid-template-columns: repeat(2, auto); }
+}
+</style>
+</head>
+<body>
+<div id="boot"><div class="label">Acquiring signal</div></div>
+
+<div class="wrap">
+	<header class="rise" style="animation-delay:.05s">
+		<div class="brand"><h1>POWER SYSTEM</h1><span class="sub">12 V · LiFePO4</span></div>
+		<div class="pills">
+			<div class="pill"><span class="dot" id="dLink"></span>Link</div>
+			<div class="pill"><span class="dot" id="dBms"></span><span id="tBms">BMS</span></div>
+			<div class="pill"><span class="dot" id="dCal"></span><span id="tCal">Calibration</span></div>
+		</div>
+		<div class="clock mono" id="clock">--:--:--</div>
+	</header>
+
+	<section class="stage">
+		<svg id="flow"></svg>
+
+		<div class="col left">
+			<div class="node rise" id="nSolar" style="animation-delay:.25s"><div class="label">Solar</div><div class="v"><b data-k="solarW">0</b><span class="unit">W</span></div><div class="s" id="sSolar"></div></div>
+			<div class="node rise" id="nAc" style="animation-delay:.35s"><div class="label">AC charger</div><div class="v"><b data-k="acW">0</b><span class="unit">W</span></div><div class="s" id="sAc"></div></div>
+			<div class="node rise" id="nDcdc" style="animation-delay:.45s"><div class="label">DC-DC charger</div><div class="v"><b data-k="dcdcW">0</b><span class="unit">W</span></div><div class="s" id="sDcdc"></div></div>
+		</div>
+
+		<div class="hero rise" style="animation-delay:.15s">
+			<div class="ring" id="ring">
+				<svg viewBox="0 0 360 360">
+					<defs>
+						<linearGradient id="sweepGrad" x1="0" y1="0" x2="1" y2="0">
+							<stop offset="0" stop-color="#fff" stop-opacity="0"/>
+							<stop offset="1" stop-color="#fff" stop-opacity=".9"/>
+						</linearGradient>
+					</defs>
+					<g class="ticks" id="ticks"></g>
+					<circle class="track" cx="180" cy="180" r="150"/>
+					<circle class="arc" id="arc" cx="180" cy="180" r="150" transform="rotate(-90 180 180)"/>
+					<circle class="sweep" cx="180" cy="180" r="150" stroke-dasharray="70 873"/>
+				</svg>
+				<div class="center">
+					<div class="label">Battery</div>
+					<div class="soc"><b data-k="soc" data-d="0">0</b><span class="unit">%</span></div>
+					<div class="state" id="state">—</div>
+					<div class="ttg" id="ttg"></div>
+				</div>
+			</div>
+			<div class="readout">
+				<div><div class="label">Voltage</div><div class="n"><b data-k="v" data-d="2">0</b><span class="unit">V</span></div></div>
+				<div><div class="label">Current</div><div class="n"><b data-k="i" data-d="1">0</b><span class="unit">A</span></div></div>
+				<div><div class="label">Power</div><div class="n"><b data-k="batW">0</b><span class="unit">W</span></div></div>
+				<div><div class="label">Temp</div><div class="n"><b data-k="t" data-d="0">0</b><span class="unit">°C</span></div></div>
+			</div>
+		</div>
+
+		<div class="col right">
+			<div class="node rise" id="nLoads" style="animation-delay:.55s"><div class="label">DC loads</div><div class="v"><b data-k="loadsW">0</b><span class="unit">W</span></div><div class="s" id="sLoads"></div></div>
+		</div>
+	</section>
+
+	<section class="panels rise" style="animation-delay:.65s">
+		<div class="panel">
+			<h2 class="label">Cells</h2>
+			<div class="cells" id="cells"></div>
+			<div class="delta" id="delta"></div>
+		</div>
+		<div class="panel">
+			<h2 class="label">Calibration</h2>
+			<div class="row"><span class="k">Last 100% sync</span><span class="val" id="cSync">—</span></div>
+			<div class="row"><span class="k">Next SoC reset</span><span class="val" id="cNext">—</span></div>
+			<div class="row"><span class="k">Capacity test</span><span class="val" id="cArmed">—</span></div>
+			<div class="row"><span class="k">Measured capacity</span><span class="val" id="cCap">—</span></div>
+			<div class="row"><span class="k">BMS / BMV SoC</span><span class="val" id="cMon">—</span></div>
+		</div>
+		<div class="panel">
+			<h2 class="label">Tanks</h2>
+			<div id="tanks"><div class="row"><span class="k">No sensors</span></div></div>
+		</div>
+		<div class="panel">
+			<h2 class="label">Energy</h2>
+			<div class="row"><span class="k">Solar today</span><span class="val" id="eYield">—</span></div>
+			<div class="row"><span class="k">PV voltage</span><span class="val" id="ePv">—</span></div>
+			<div class="row"><span class="k">Remaining</span><span class="val" id="eRem">—</span></div>
+			<div class="row"><span class="k">Charge cycles</span><span class="val" id="eCyc">—</span></div>
+			<div class="row"><span class="k">BMS mode</span><span class="val" id="eMode">—</span></div>
+		</div>
+	</section>
+	<section class="events rise" style="animation-delay:.75s">
+		<div class="label">Event log</div>
+		<ol class="mono" id="events"></ol>
+	</section>
+</div>
+
+<script>
+"use strict";
+/* ================= minimal MQTT 3.1.1 over WebSocket (QoS 0) ================= */
+const enc = new TextEncoder(), dec = new TextDecoder();
+const str = s => { const b = enc.encode(s); return [b.length >> 8, b.length & 255, ...b]; };
+const varint = n => { const o = []; do { let d = n % 128; n = Math.floor(n / 128); if (n) d |= 128; o.push(d); } while (n); return o; };
+const pkt = (h, body) => new Uint8Array([h, ...varint(body.length), ...body]);
+
+class Mqtt {
+	constructor(url, handlers) { this.url = url; this.h = handlers; this.buf = new Uint8Array(0); this.pid = 1; this.connect(); }
+	connect() {
+		const ws = this.ws = new WebSocket(this.url, ["mqtt"]);
+		ws.binaryType = "arraybuffer";
+		ws.onopen = () => ws.send(pkt(0x10, [...str("MQTT"), 4, 0x02, 0, 60, ...str("ui-" + Math.random().toString(16).slice(2, 10))]));
+		ws.onmessage = e => this.feed(new Uint8Array(e.data));
+		ws.onclose = () => { clearInterval(this.ping); this.h.state(false); setTimeout(() => this.connect(), 2500); };
+		ws.onerror = () => ws.close();
+	}
+	feed(chunk) {
+		const b = new Uint8Array(this.buf.length + chunk.length); b.set(this.buf); b.set(chunk, this.buf.length); this.buf = b;
+		for (;;) {
+			const B = this.buf; if (B.length < 2) return;
+			let len = 0, mul = 1, i = 1, byte;
+			do { if (i >= B.length) return; byte = B[i++]; len += (byte & 127) * mul; mul *= 128; } while (byte & 128);
+			if (B.length < i + len) return;
+			const type = B[0] >> 4, body = B.subarray(i, i + len);
+			if (type === 2) { this.h.state(true); this.ping = setInterval(() => this.ws.send(new Uint8Array([0xC0, 0])), 30000); this.h.connected(); }
+			else if (type === 3) {
+				const tl = (body[0] << 8) | body[1], qos = (B[0] >> 1) & 3, p = 2 + tl + (qos ? 2 : 0);
+				this.h.message(dec.decode(body.subarray(2, 2 + tl)), dec.decode(body.subarray(p)));
+			}
+			this.buf = this.buf.slice(i + len);
+		}
+	}
+	sub(topics) { const id = this.pid++; this.ws.send(pkt(0x82, [id >> 8, id & 255, ...topics.flatMap(t => [...str(t), 0])])); }
+	pub(topic, payload) { this.ws.send(pkt(0x30, [...str(topic), ...enc.encode(payload)])); }
+}
+
+/* ================= data store ================= */
+const D = {};           // D[service][instance][path] = value
+let portal = null, gotData = false, keepTimer = null;
+const get = (svc, inst, path) => D[svc]?.[inst]?.[path];
+const insts = svc => Object.keys(D[svc] || {});
+const sum = (svc, path) => insts(svc).reduce((a, k) => a + (Number(get(svc, k, path)) || 0), 0);
+
+const params = new URLSearchParams(location.search);
+const host = params.get("host") || location.host;   // ?host=192.168.0.186 for local testing
+const mqtt = new Mqtt(`ws://${host}/websocket-mqtt`, {
+	state: ok => setDot("dLink", ok),
+	connected: () => mqtt.sub(["N/+/system/0/Serial"]),
+	message: (topic, payload) => {
+		const p = topic.split("/");                     // N/<portal>/<svc>/<inst>/<path...>
+		let v; try { v = JSON.parse(payload).value; } catch { return; }
+		if (p[2] === "system" && p[4] === "Serial" && !portal) { portal = p[1]; subscribeAll(); }
+		((D[p[2]] ??= {})[p[3]] ??= {})[p.slice(4).join("/")] = v;
+		if (!gotData && p[2] === "system" && p[4] === "Dc") { gotData = true; document.getElementById("boot").classList.add("gone"); }
+	},
+});
+function subscribeAll() {
+	const n = s => `N/${portal}/${s}`;
+	mqtt.sub([n("system/0/Dc/#"), n("system/0/SystemState/State"), n("battery/+/Soc"), n("battery/+/Voltages/#"),
+		n("battery/+/System/#"), n("battery/+/ProductName"), n("battery/+/Info/ChargeMode"), n("battery/+/Capacity"),
+		n("battery/+/InstalledCapacity"), n("battery/+/History/ChargeCycles"), n("battery/+/TimeToGo"),
+		n("charger/+/#"), n("dcdc/+/#"), n("solarcharger/+/Yield/Power"), n("solarcharger/+/State"),
+		n("solarcharger/+/Pv/V"), n("solarcharger/+/History/Daily/0/Yield"), n("tank/+/#"), n("bmswatchdog/0/#")]);
+	// Venus only publishes while keepalives arrive; first one requests a full republish
+	mqtt.pub(`R/${portal}/keepalive`, "");
+	clearInterval(keepTimer);
+	keepTimer = setInterval(() => mqtt.pub(`R/${portal}/keepalive`, '{"keepalive-options":["suppress-republish"]}'), 30000);
+}
+
+/* ================= helpers ================= */
+const $ = id => document.getElementById(id);
+const setDot = (id, ok, warn) => { const d = $(id); d.className = "dot" + (ok ? " ok" : warn ? " bad" : ""); };
+const text = (id, t, cls) => { const e = $(id); if (e.textContent !== t) e.textContent = t; e.className = (e.className.replace(/\b(warn|bad)\b/g, "").trim() + (cls ? " " + cls : "")).trim(); };
+// Pi clock is UTC; show times in the viewer's local time
+const localTs = s => s.replace(/(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d(?::\d\d)?)/g, (_, d, t) => {
+	const dt = new Date(`${d}T${t.length === 5 ? t + ":00" : t}Z`);
+	return dt.toLocaleDateString("pl-PL", { day: "2-digit", month: "2-digit" }) + " " + dt.toLocaleTimeString("pl-PL", { hour12: false });
+});
+const NEXT = { "teraz (podniesione napięcie ładowania)": "active now", "jeszcze nie": "never", "wyłączony": "off" };
+const fmtDur = s => { if (!s || s < 0) return ""; const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}m`; };
+const CHG = { 0: "Off", 1: "Low power", 2: "Fault", 3: "Bulk", 4: "Absorption", 5: "Float", 6: "Storage", 7: "Equalize", 11: "Power supply", 245: "Starting", 247: "Equalize", 252: "Ext. control" };
+const FLUID = { 0: "Fuel", 1: "Fresh water", 2: "Waste water", 3: "Live well", 4: "Oil", 5: "Black water", 6: "Gasoline", 7: "Diesel", 8: "LPG", 9: "LNG", 10: "Hydraulic oil", 11: "Raw water" };
+
+/* tweened numbers: every <b data-k> eases toward its target */
+const targets = {}, shown = {};
+function tweenNumbers() {
+	document.querySelectorAll("b[data-k]").forEach(el => {
+		const k = el.dataset.k, t = targets[k], d = Number(el.dataset.d ?? 0);
+		if (t == null || isNaN(t)) { if (el.textContent !== "—") el.textContent = "—"; return; }
+		const cur = shown[k] ?? t, next = Math.abs(t - cur) < Math.pow(10, -d) / 2 ? t : cur + (t - cur) * 0.12;
+		shown[k] = next; el.textContent = next.toFixed(d);
+	});
+	requestAnimationFrame(tweenNumbers);
+}
+requestAnimationFrame(tweenNumbers);
+
+/* ring ticks */
+(() => {
+	const g = $("ticks");
+	for (let i = 0; i < 100; i++) {
+		const a = (i / 100) * Math.PI * 2 - Math.PI / 2, r1 = 162, r2 = i % 10 ? 166 : 172;
+		const l = document.createElementNS("http://www.w3.org/2000/svg", "line");
+		l.setAttribute("x1", 180 + r1 * Math.cos(a)); l.setAttribute("y1", 180 + r1 * Math.sin(a));
+		l.setAttribute("x2", 180 + r2 * Math.cos(a)); l.setAttribute("y2", 180 + r2 * Math.sin(a));
+		if (i % 10 === 0) l.style.stroke = "#777";
+		g.appendChild(l);
+	}
+})();
+const CIRC = 2 * Math.PI * 150;
+$("arc").style.strokeDasharray = CIRC;
+$("arc").style.strokeDashoffset = CIRC;
+
+/* ================= energy flow (SVG paths + particles) ================= */
+const flow = $("flow"), NS = "http://www.w3.org/2000/svg";
+const links = [   // [node id, key of power target, direction into battery = +1]
+	{ from: "nSolar", key: "solarW", dir: 1 },
+	{ from: "nAc", key: "acW", dir: 1 },
+	{ from: "nDcdc", key: "dcdcW", dir: 1 },
+	{ from: "nLoads", key: "loadsW", dir: -1 },
+];
+function layoutFlow() {
+	flow.innerHTML = "";
+	const sr = flow.getBoundingClientRect(), ring = $("ring").getBoundingClientRect();
+	const cx = ring.left + ring.width / 2 - sr.left, cy = ring.top + ring.height / 2 - sr.top, R = ring.width * 150 / 360;
+	links.forEach(L => {
+		const n = $(L.from).getBoundingClientRect(), left = L.dir > 0;
+		const x1 = left ? n.right - sr.left : n.left - sr.left, y1 = n.top + n.height / 2 - sr.top;
+		const ang = Math.atan2(y1 - cy, x1 - cx), x2 = cx + R * Math.cos(ang), y2 = cy + R * Math.sin(ang);
+		const mx = (x1 + x2) / 2, d = `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`;
+		const base = document.createElementNS(NS, "path");
+		base.setAttribute("d", d); base.setAttribute("fill", "none"); base.setAttribute("stroke", "rgba(255,255,255,.22)"); base.setAttribute("stroke-width", "1");
+		const glow = base.cloneNode(); glow.setAttribute("stroke", "rgba(255,255,255,.8)"); glow.setAttribute("stroke-width", "1.6"); glow.style.transition = "opacity .8s"; glow.style.opacity = 0;
+		flow.append(base, glow);
+		L.path = base; L.glow = glow; L.len = base.getTotalLength();
+		L.dots = Array.from({ length: 5 }, (_, i) => {
+			const c = document.createElementNS(NS, "circle"); c.setAttribute("r", "2.8"); c.setAttribute("fill", "#fff");
+			c.style.filter = "drop-shadow(0 0 4px #fff)"; flow.appendChild(c); return { el: c, t: i / 5 };
+		});
+	});
+}
+let last = performance.now();
+function animateFlow(now) {
+	const dt = Math.min(0.05, (now - last) / 1000); last = now;
+	links.forEach(L => {
+		if (!L.path) return;
+		const w = Math.abs(targets[L.key] || 0), on = w >= 2;
+		L.glow.style.opacity = on ? 1 : 0;
+		const speed = on ? 0.08 + Math.min(0.5, Math.log10(1 + w) * 0.14) : 0;   // fraction of path per second
+		// sources flow toward battery; loads flow away from it
+		L.dots.forEach(d => {
+			d.t = (d.t + speed * dt) % 1;
+			const along = L.dir > 0 ? d.t : 1 - d.t, pt = L.path.getPointAtLength(along * L.len);
+			d.el.setAttribute("cx", pt.x); d.el.setAttribute("cy", pt.y);
+			d.el.style.opacity = on ? Math.sin(d.t * Math.PI) : 0;
+		});
+	});
+	requestAnimationFrame(animateFlow);
+}
+addEventListener("resize", () => { clearTimeout(layoutFlow.t); layoutFlow.t = setTimeout(layoutFlow, 150); });
+setTimeout(() => { layoutFlow(); requestAnimationFrame(animateFlow); }, 1200);   // after rise-in animation
+
+/* ================= render ================= */
+function render() {
+	const sys = p => get("system", "0", p);
+	const bats = insts("battery"), bms = bats.find(k => get("battery", k, "Voltages/Cell1") != null);
+	const bmv = bats.find(k => /BMV|SmartShunt/i.test(get("battery", k, "ProductName") || ""));
+
+	const soc = sys("Dc/Battery/Soc"), I = sys("Dc/Battery/Current");
+	Object.assign(targets, {
+		solarW: sys("Dc/Pv/Power") ?? 0, acW: sys("Dc/Charger/Power") ?? 0, dcdcW: sum("dcdc", "Dc/0/Power"),
+		loadsW: sys("Dc/System/Power") ?? 0, batW: sys("Dc/Battery/Power"), soc, v: sys("Dc/Battery/Voltage"), i: I,
+		t: sys("Dc/Battery/Temperature"),
+	});
+
+	// ring + state
+	if (soc != null) $("arc").style.strokeDashoffset = CIRC * (1 - Math.max(0, Math.min(100, soc)) / 100);
+	const charging = I > 0.5, discharging = I < -0.5;
+	$("ring").className = "ring" + (charging ? " charging" : discharging ? " discharging" : "");
+	const chg = insts("charger").map(k => get("charger", k, "State")).find(s => s > 0);
+	const stage = CHG[chg] || CHG[insts("solarcharger").map(k => get("solarcharger", k, "State")).find(s => s > 0)] || "";
+	text("state", charging ? `Charging${stage ? " · " + stage : ""}` : discharging ? "Discharging" : "Idle");
+	const ttg = sys("Dc/Battery/TimeToGo");
+	text("ttg", ttg ? (charging ? "Full in " : "Empty in ") + fmtDur(ttg) : "");
+
+	// nodes
+	const setNode = (id, w, sub) => { $(id).classList.toggle("active", Math.abs(w) >= 2); $(id).classList.toggle("idle", Math.abs(w) < 2); text("s" + id.slice(1), sub); };
+	const pvV = insts("solarcharger").map(k => get("solarcharger", k, "Pv/V")).find(v => v != null);
+	setNode("nSolar", targets.solarW, CHG[insts("solarcharger").map(k => get("solarcharger", k, "State"))[0]] ?? "");
+	setNode("nAc", targets.acW, chg != null ? (CHG[chg] || "") : "Not connected");
+	const dk = insts("dcdc")[0], dState = get("dcdc", dk, "State"), off = get("dcdc", dk, "DeviceOffReason");
+	setNode("nDcdc", targets.dcdcW, dk == null ? "Not connected" : dState > 0 ? CHG[dState] : (off & 0x80 ? "Standby · engine off" : off & 1 ? "No input" : "Off"));
+	setNode("nLoads", targets.loadsW, sys("Dc/System/Current") != null ? `${sys("Dc/System/Current").toFixed(1)} A` : "");
+
+	// cells
+	if (bms != null) {
+		const cv = [1, 2, 3, 4].map(n => get("battery", bms, "Voltages/Cell" + n)).filter(v => v != null);
+		const lo = Math.min(...cv), hi = Math.max(...cv), box = $("cells");
+		if (box.children.length !== cv.length) box.innerHTML = cv.map((_, n) => `<div class="cell"><div class="bar"><div class="fill"></div></div><div class="cv mono"></div></div>`).join("");
+		cv.forEach((v, n) => {   // scale 2.9 V (empty) .. 3.6 V (full)
+			const c = box.children[n]; c.classList.toggle("min", v === lo && hi - lo > 0.005);
+			c.querySelector(".fill").style.height = Math.max(2, Math.min(100, (v - 2.9) / 0.7 * 100)) + "%";
+			c.querySelector(".cv").textContent = v.toFixed(3);
+		});
+		const dmv = Math.round((hi - lo) * 1000);
+		text("delta", `Δ ${dmv} mV`, dmv > 50 ? "bad" : dmv > 20 ? "warn" : "");
+		text("eRem", `${(get("battery", bms, "Capacity") ?? 0).toFixed(0)} / ${(get("battery", bms, "InstalledCapacity") ?? 0).toFixed(0)} Ah`);
+		text("eCyc", String(get("battery", bms, "History/ChargeCycles") ?? "—"));
+		text("eMode", (get("battery", bms, "Info/ChargeMode") || "—").split("│")[0].trim());
+	}
+
+	// calibration + watchdog
+	const wd = p => get("bmswatchdog", "0", p);
+	const sync = wd("Calibration/LastSync"), m = sync && sync.match(/^(\S+ \S{5})\S* synced 100% \(from (.+?)%\)/);
+	text("cSync", m ? `${localTs(m[1])} · from ${m[2]}%` : "not yet");
+	const nx = wd("SocReset/Next");
+	text("cNext", nx ? (NEXT[nx] || localTs(nx)) : "—");
+	const armed = wd("Calibration/Armed") === 1;
+	text("cArmed", armed ? "running" : "waiting for 100%");
+	setDot("dCal", armed);
+	text("tCal", armed ? "Capacity test" : "Calibration");
+	const cap = wd("Calibration/MeasuredCapacity");
+	text("cCap", cap != null ? `${cap.toFixed(0)} Ah` : "pending");
+	const bmvSoc = bmv != null ? get("battery", bmv, "Soc") : null;
+	text("cMon", `${soc ?? "—"}% / ${bmvSoc != null ? bmvSoc.toFixed(0) : "—"}%`, bmvSoc != null && soc != null && Math.abs(bmvSoc - soc) > 10 ? "warn" : "");
+	const down = wd("Watchdog/DownSince");
+	setDot("dBms", !down && bms != null, !!down);
+	text("tBms", down ? "BMS lost" : "BMS");
+	const ev = (wd("Watchdog/Events") || "").split("\n").filter(Boolean).slice(0, 8).map(localTs), ol = $("events");
+	const html = ev.map(l => `<li></li>`).join("");
+	if (ol.children.length !== ev.length) ol.innerHTML = html;
+	ev.forEach((l, i) => { if (ol.children[i].textContent !== l) ol.children[i].textContent = l; });
+
+	// energy
+	const y = insts("solarcharger").reduce((a, k) => a + (get("solarcharger", k, "History/Daily/0/Yield") || 0), 0);
+	text("eYield", `${(y * 1000).toFixed(0)} Wh`);
+	text("ePv", pvV != null ? `${pvV.toFixed(1)} V` : "—");
+
+	// tanks
+	const tk = insts("tank");
+	if (tk.length) {
+		const box = $("tanks");
+		if (box.children.length !== tk.length || box.querySelector(".row")) box.innerHTML = tk.map(() => `<div class="tank"><div class="hdr"><span></span><span class="mono"></span></div><div class="tbar"><i></i></div></div>`).join("");
+		tk.forEach((k, n) => {
+			const c = box.children[n], lvl = get("tank", k, "Level");
+			c.querySelector(".hdr span").textContent = get("tank", k, "CustomName") || FLUID[get("tank", k, "FluidType")] || "Tank";
+			c.querySelector(".hdr .mono").textContent = lvl != null ? `${Math.round(lvl)}%` : "—";
+			c.querySelector("i").style.width = (lvl || 0) + "%";
+		});
+	}
+}
+setInterval(render, 500);
+setInterval(() => { $("clock").textContent = new Date().toLocaleTimeString("pl-PL", { hour12: false }); }, 1000);
+</script>
+</body>
+</html>
