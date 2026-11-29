@@ -1,21 +1,35 @@
 # Merkury OS
 
-A dark, minimal dashboard for **Victron Venus OS** — built for campervans and off-grid systems, running directly on your GX device or Raspberry Pi.
+A dark dashboard for Victron Venus OS, made for a campervan and usable on any 12 V off-grid system. It runs on the GX device or Raspberry Pi itself, next to Victron's own remote console.
 
-- **Overview** — live energy flow (solar, AC charger, DC-DC, DC loads → battery) with animated paths, state-of-charge ring, cell voltages, tanks, calibration status and event log
-- **History** — state of charge and power charts for the last 24 h / 7 days, recorded on the device every minute
-- **Energy balance** — today vs yesterday: solar, AC, DC-DC, loads and battery net (Wh)
-- **Autonomy** — time to empty / full now and at your average load, plus a solar forecast for today and tomorrow ([Open-Meteo](https://open-meteo.com))
-- **System** — memory, CPU load and temperature, uptime, storage and the status of the services that matter
-- **Vehicle (3D)** — an interactive model of your van with every device placed where it really is, live values on hover and power flowing along the cables. Includes a layout editor (move / resize / rotate, saved on the device)
+![Overview](docs/screenshots/overview.png)
 
-No cloud, no extra hardware, no build step: a few static files served by Venus' own web server plus one small Python service.
+The Overview tab shows where power is going right now. Solar, the AC charger and the DC-DC charger feed the battery ring on animated paths, and DC loads draw from it. Below that are cell voltages, tanks, calibration status and today's energy.
+
+![History, energy balance, autonomy and system](docs/screenshots/history.png)
+
+Further down are the panels for longer-term questions:
+
+- History charts state of charge and power for the last 24 hours or 7 days. The device records a sample every minute.
+- Energy balance compares today with yesterday in Wh for solar, AC, DC-DC, loads and the battery.
+- Autonomy estimates time to full or empty, both at the current power and at your average load, with a solar forecast for today and tomorrow from [Open-Meteo](https://open-meteo.com).
+- System shows memory, CPU load and temperature, uptime, free storage and whether the services you rely on are running.
+
+![Vehicle view](docs/screenshots/vehicle.png)
+
+The Vehicle tab is a 3D model of the van with each device where it is mounted. Hover a device for its live values; power flows along the cables. The layout editor lets you move, resize and rotate devices, and saves the result on the device.
+
+<img src="docs/screenshots/mobile.png" alt="Overview on a phone" width="280">
+
+It also works on a phone.
+
+Everything is a few static files served by Venus' own nginx plus one small Python service. There is no cloud account, no extra hardware and no build step.
 
 ## Requirements
 
-- Venus OS **v3.x** on a Raspberry Pi or GX device (tested on v3.85, Raspberry Pi Zero 2 W)
-- MQTT enabled: *Settings → Services → MQTT* (the UI reads live values over MQTT, like Victron's own remote console)
-- Root SSH access to install
+- Venus OS v3.x on a Raspberry Pi or GX device. Tested on v3.85 with a Raspberry Pi Zero 2 W.
+- MQTT enabled in Settings → Services → MQTT. The UI reads live values over MQTT, the same way Victron's remote console does.
+- Root SSH access for the install.
 
 ## Install
 
@@ -25,19 +39,19 @@ On the device, as `root`:
 curl -fsSL https://github.com/dydlakcloud/merkury-os/releases/latest/download/install.sh | bash
 ```
 
-Then open **`http://<venus-ip>/merkury/`**.
+Then open `http://<venus-ip>/merkury/`.
 
-Pin a specific release:
+To pin a release:
 
 ```bash
 curl -fsSL https://github.com/dydlakcloud/merkury-os/releases/latest/download/install.sh | VERSION=v0.1.0 bash
 ```
 
-The installer survives firmware updates: everything lives in `/data/apps/merkury-os` and is re-registered at boot from `/data/rc.local`.
+Everything lives in `/data/apps/merkury-os` and is registered again at boot from `/data/rc.local`, so firmware updates don't remove it.
 
 ### Update
 
-Run the install command again. Code is replaced; your history and 3D layout (`/data/apps/merkury-os/data`) are kept.
+Run the install command again. It replaces the code and keeps your history and 3D layout in `/data/apps/merkury-os/data`.
 
 ### Uninstall
 
@@ -48,41 +62,42 @@ bash /data/apps/merkury-os/scripts/uninstall.sh --purge    # removes everything
 
 ## How it works
 
-| Part | What it does |
-|---|---|
-| `www/` | The UI: plain HTML/JS modules + vendored [three.js](https://threejs.org) for the 3D view. Served by Venus' nginx at `/merkury/`. Talks to Venus over the MQTT websocket (`/websocket-mqtt`). |
-| `service/merkury.py` | Runs under daemontools as `/service/merkury` and publishes `com.victronenergy.merkury` on D-Bus: Pi health, the saved 3D layout, and optional extras. Records 1-minute history to `data/history/<UTC date>.csv` (buffered, 120-day retention), served at `/merkury-data/`. |
-| `scripts/` | `enable.sh` (boot-time registration), `uninstall.sh`. |
+`www/` is the UI: plain HTML and JS modules, plus a vendored copy of [three.js](https://threejs.org) for the 3D view. Venus' nginx serves it at `/merkury/`, and it talks to Venus over the MQTT websocket at `/websocket-mqtt`.
 
-Memory footprint is small (one Python process, ~15 MB) — it runs comfortably on a Pi Zero 2 W.
+`service/merkury.py` runs under daemontools as `/service/merkury` and publishes `com.victronenergy.merkury` on D-Bus with Pi health, the saved 3D layout and the optional extras below. It also writes the 1-minute history to `data/history/<UTC date>.csv`, buffered to spare the SD card and kept for 120 days, which nginx serves at `/merkury-data/`. The process uses about 15 MB of RAM.
+
+`scripts/` holds `enable.sh` (boot-time registration) and `uninstall.sh`.
 
 ### Optional integrations
 
-- **[dbus-serialbattery](https://github.com/mr-manuel/venus-os_dbus-serialbattery)** — the calibration panel shows its SoC-reset schedule (`SOC_RESET_AFTER_DAYS`).
-- **BMS watchdog** — if a watchdog writes `events.log`, `capacity.log`, `down_since` and `cap_synced` into `/data/apps/bms-watchdog/state` (or `MERKURY_WATCHDOG_STATE`), the event log, BMS link status and capacity-test results appear in the UI.
+If you run [dbus-serialbattery](https://github.com/mr-manuel/venus-os_dbus-serialbattery), the calibration panel shows its SoC reset schedule (`SOC_RESET_AFTER_DAYS`).
 
-Without them those fields simply show `—`.
+If a BMS watchdog writes `events.log`, `capacity.log`, `down_since` and `cap_synced` into `/data/apps/bms-watchdog/state` (or the directory in `MERKURY_WATCHDOG_STATE`), the UI shows the event log, BMS link status and capacity test results.
+
+Without them, those fields show `—`.
 
 ## Remote access
 
-The UI works anywhere the Venus web interface is reachable. If you expose it to the internet (e.g. a Cloudflare Tunnel), **put an authentication layer in front of it** (e.g. Cloudflare Access): the MQTT websocket allows writing Venus settings, and Venus has no login by default.
+The UI works anywhere the Venus web interface is reachable. If you put it on the internet, for example through a Cloudflare Tunnel, add authentication in front of it (Cloudflare Access works). Venus has no login by default, and the MQTT websocket can change Venus settings.
 
 ## The 3D vehicle
 
-The current model is a **Fiat Ducato L4H3** (also fits Peugeot Boxer / Citroën Jumper of the same size). Device positions are stored per installation: open the *Vehicle* tab → **EDIT LAYOUT**, click a device and drag the arrows (move), cubes (size) or rings (rotate), then **SAVE**. More vehicles and devices are on the roadmap — contributions welcome.
+The current model is a Fiat Ducato L4H3, which also matches a Peugeot Boxer or Citroën Jumper of the same size. Device positions are stored per installation. Open the Vehicle tab, click EDIT LAYOUT, select a device and drag the arrows to move it, the cubes to resize it or the rings to rotate it, then click SAVE.
+
+More vehicles and devices are planned. Pull requests are welcome.
 
 ## Development
 
-Everything is static, so you can work on the UI from your computer against a real system:
+The UI is static, so you can work on it from your computer against a real system:
 
 ```bash
 python3 -m http.server 8765 --directory www
 # open http://localhost:8765/?host=<venus-ip>     (live data from your Venus over its MQTT websocket)
 ```
 
-History and layout endpoints are same-origin on the device, so for those use an SSH tunnel (`ssh -L 8766:127.0.0.1:80 root@<venus-ip>`) and open `http://localhost:8766/merkury/` after copying your build to the device.
+History and layout are fetched from the same origin, so for those copy your build to the device, open an SSH tunnel (`ssh -L 8766:127.0.0.1:80 root@<venus-ip>`) and use `http://localhost:8766/merkury/`.
 
-Releases are built by GitHub Actions when a `v*` tag is pushed (see `.github/workflows/release.yml`).
+GitHub Actions builds a release when a `v*` tag is pushed (`.github/workflows/release.yml`).
 
 ## License
 

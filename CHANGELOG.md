@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+- Mobile: the header no longer wraps "MERKURY OS" onto two lines
+- README rewritten, with screenshots
+
 ## v0.1.1
 - Project moved to the dydlakcloud organization: github.com/dydlakcloud/merkury-os (installer and docs updated)
 
