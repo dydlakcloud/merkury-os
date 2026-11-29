@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.1.5
 - Vehicle view: cable flow animation works again (broken in v0.1.4 by the cable editor)
 
 ## v0.1.4
