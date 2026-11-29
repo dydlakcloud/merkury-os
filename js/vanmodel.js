@@ -88,7 +88,10 @@ export function buildVan(styleName = "xray") {
 
 	// --- body loft ---
 	const X0 = 0.035, X1 = VAN.length, NX = 254;
-	const NS = 22, NC = 10, NR = 14, NB = 8;   // side, corner, roof (half), bottom samples
+	const NS = 44, NC = 10, NR = 14, NB = 8;   // side, corner, roof (half), bottom samples
+	// side rows sit at the SAME absolute heights in every station (clamped to that station's bottom/top);
+	// proportional rows drift where the bottom rises over the wheel arches and twist the mesh into false creases
+	const LEVELS = Array.from({ length: NS }, (_, k) => k === 0 ? 0 : 0.18 + (2.64 - 0.18) * k / (NS - 1));
 	const ring = [];   // per station: array of [y, z, zone]
 	const xs = [];
 	for (let i = 0; i < NX; i++) {
@@ -96,7 +99,7 @@ export function buildVan(styleName = "xray") {
 		const top = yTop(x), bot = yBot(x), { rz, ry } = corner(x), pts = [];
 		const yc = Math.max(bot + 0.01, top - ry);
 		const right = [];
-		for (let k = 0; k < NS; k++) { const y = lerp(bot, yc, k / NS); right.push([y, halfWidth(x, y)]); }
+		for (let k = 0; k < NS; k++) { const y = Math.min(yc, Math.max(bot, LEVELS[k])); right.push([y, halfWidth(x, y)]); }
 		for (let k = 0; k <= NC; k++) {   // corner: ellipse quarter
 			const a = (k / NC) * Math.PI / 2, y = yc + (top - yc) * Math.sin(a);
 			const hwBase = hwPlan(x) * tumble(yc), z = hwBase - rz + rz * Math.cos(a);

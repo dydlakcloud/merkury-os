@@ -115,7 +115,7 @@ import { OrbitControls } from "./vendor/three/OrbitControls.js";
 import { CSS2DRenderer, CSS2DObject } from "./vendor/three/CSS2DRenderer.js";
 import { TransformControls } from "./vendor/three/TransformControls.js";
 import { get, insts, startLive, snapshot, CHG, FLUID } from "./js/live.js?v=2";
-import { buildVan, VAN } from "./js/vanmodel.js";
+import { buildVan, VAN } from "./js/vanmodel.js?v=2";
 
 /* =====================================================================================
    VEHICLE: Fiat Ducato L4H3 (2018). Body built from a side profile at real dimensions.
@@ -414,7 +414,7 @@ const editor = (() => {
 	};
 })();
 document.getElementById("editBtn").onclick = () => editor.toggle();
-if (new URLSearchParams(location.search).has("edit")) { editor.toggle(true); window.__van = { ITEMS, camera, van, renderer, THREE, editor }; }
+if (new URLSearchParams(location.search).has("edit")) { editor.toggle(true); window.__van = { ITEMS, camera, van, renderer, THREE, editor, controls, scene }; }
 
 /* ================= live data ================= */
 const $ = id => document.getElementById(id);
