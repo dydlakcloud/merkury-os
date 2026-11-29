@@ -80,13 +80,13 @@ import * as THREE from "three";
 import { OrbitControls } from "./vendor/three/OrbitControls.js";
 import { CSS2DRenderer, CSS2DObject } from "./vendor/three/CSS2DRenderer.js";
 import { get, insts, startLive, snapshot, CHG, FLUID } from "./js/live.js";
+import { buildVan, VAN } from "./js/vanmodel.js";
 
 /* =====================================================================================
    VEHICLE: Fiat Ducato L4H3 (2018). Body built from a side profile at real dimensions.
    Van frame (meters): x = 0 at REAR bumper -> 6.363 at front, y = up from ground,
    z = + right side (sliding door), - left side (driver).
    ===================================================================================== */
-const VAN = { length: 6.363, width: 2.05, height: 2.764, wheelbase: 4.035, rearAxle: 1.30, wheelR: 0.36 };
 
 /* =====================================================================================
    LAYOUT: where each device sits and how cables run. PLACEHOLDER POSITIONS until the
@@ -95,7 +95,7 @@ const VAN = { length: 6.363, width: 2.05, height: 2.764, wheelbase: 4.035, rearA
    ===================================================================================== */
 const LAYOUT = {
 	devices: {
-		solar:   { name: "Solar panel",    pos: [2.6, 2.80, 0.0],  size: [1.65, 0.035, 1.0], kind: "panel" },
+		solar:   { name: "Solar panel",    pos: [2.6, 2.68, 0.0],  size: [1.65, 0.035, 1.0], kind: "panel" },
 		mppt:    { name: "MPPT",           pos: [1.05, 1.45, 0.95], size: [0.13, 0.19, 0.07] },
 		battery: { name: "House battery",  pos: [0.75, 0.68, 0.45], size: [0.52, 0.24, 0.24], kind: "battery" },
 		ip22:    { name: "AC charger",     pos: [0.85, 1.05, -0.94], size: [0.24, 0.10, 0.17] },
@@ -111,7 +111,7 @@ const LAYOUT = {
 	],
 	// cables: route = waypoints between device centers (auto L-route at height y if omitted)
 	cables: [
-		{ from: "solar",   to: "mppt",    key: "solarW", y: 2.62 },
+		{ from: "solar",   to: "mppt",    key: "solarW", y: 2.50 },
 		{ from: "mppt",    to: "battery", key: "solarW" },
 		{ from: "shore",   to: "ip22",    key: "acW", ac: true, y: 1.05 },
 		{ from: "ip22",    to: "battery", key: "acW" },
@@ -143,6 +143,7 @@ controls.addEventListener("start", () => { controls.autoRotate = false; clearTim
 controls.addEventListener("end", () => { idleTimer = setTimeout(() => controls.autoRotate = true, 10000); });
 
 scene.add(new THREE.AmbientLight(0xffffff, 0.5));
+scene.add(new THREE.HemisphereLight(0xffffff, 0x222222, 0.6));
 const sun = new THREE.DirectionalLight(0xffffff, 0.9); sun.position.set(4, 8, 5); scene.add(sun);
 
 const grid = new THREE.GridHelper(30, 60, 0x2a2a2a, 0x161616);
@@ -154,62 +155,11 @@ van.position.x = -VAN.length / 2;
 scene.add(van);
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
-/* ================= body ================= */
+/* ================= body (lofted from drawings, see js/vanmodel.js) ================= */
 const EDGE = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 });
 const EDGE_DIM = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35 });
 function edges(geom, mat = EDGE, angle = 20) { return new THREE.LineSegments(new THREE.EdgesGeometry(geom, angle), mat); }
-
-(function buildBody() {
-	const L = VAN.length, a0 = Math.asin(0.06 / 0.42);
-	const s = new THREE.Shape();
-	s.moveTo(0, 0.42);
-	s.lineTo(0, 2.66); s.quadraticCurveTo(0, 2.764, 0.10, 2.764);              // rear top
-	s.lineTo(4.62, 2.764); s.quadraticCurveTo(4.86, 2.764, 4.96, 2.62);        // high roof end
-	s.lineTo(5.24, 2.12);                                                      // fairing to cab roof
-	s.lineTo(5.88, 1.30);                                                      // windshield
-	s.quadraticCurveTo(6.27, 1.16, 6.34, 1.00);                                // hood
-	s.lineTo(L, 0.42);                                                         // nose
-	s.lineTo(5.33 + 0.42, 0.42); s.absarc(5.33, 0.36, 0.42, a0, Math.PI - a0, false);          // front arch
-	s.lineTo(VAN.rearAxle + 0.42, 0.42); s.absarc(VAN.rearAxle, 0.36, 0.42, a0, Math.PI - a0, false); // rear arch
-	s.lineTo(0, 0.42);
-	const g = new THREE.ExtrudeGeometry(s, { depth: VAN.width - 0.08, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.04, bevelSegments: 2, curveSegments: 18 });
-	g.translate(0, 0, -(VAN.width - 0.08) / 2);
-	const skin = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x0c0c0c, metalness: 0.4, roughness: 0.55, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }));
-	van.add(skin, edges(g, EDGE, 28));
-
-	// detail lines: windows, doors, seams (both sides where symmetric)
-	const lines = [];
-	const side = (z, pts) => lines.push(pts.map(([x, y]) => V(x, y, z)));
-	for (const z of [-1.03, 1.03]) {
-		side(z, [[5.02, 1.36], [5.02, 2.02], [5.22, 2.10], [5.80, 1.36], [5.02, 1.36]]);    // cab side window
-		side(z, [[4.66, 0.50], [4.66, 2.10]]);                                              // cab door rear edge
-		side(z, [[0.02, 1.62], [4.62, 1.62]]);                                              // body character line
-	}
-	side(1.03, [[2.95, 0.50], [2.95, 2.30], [4.55, 2.30], [4.55, 0.50]]);                  // sliding door
-	lines.push([V(-0.005, 0.45, 0), V(-0.005, 2.65, 0)]);                                  // rear door split
-	lines.push([V(-0.005, 1.55, -0.92), V(-0.005, 2.55, -0.92), V(-0.005, 2.55, -0.08), V(-0.005, 1.55, -0.08), V(-0.005, 1.55, -0.92)]);
-	lines.push([V(-0.005, 1.55, 0.08), V(-0.005, 2.55, 0.08), V(-0.005, 2.55, 0.92), V(-0.005, 1.55, 0.92), V(-0.005, 1.55, 0.08)]);
-	for (const pts of lines) van.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), EDGE_DIM));
-
-	// lights + mirrors
-	const glow = (c, i) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: i });
-	for (const z of [-0.88, 0.88]) {
-		const tail = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.42, 0.12), glow(0xff3b30, 0.9)); tail.position.set(-0.01, 1.05, z); van.add(tail);
-		const head = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.08, 0.30), glow(0xffffff, 0.9)); head.position.set(L - 0.10, 1.00, z * 0.92); van.add(head);
-		const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.30, 0.18), glow(0x222222, 1)); mirror.position.set(5.70, 1.55, Math.sign(z) * 1.15); van.add(mirror, edges(mirror.geometry).translateX(5.70).translateY(1.55).translateZ(Math.sign(z) * 1.15));
-	}
-	// wheels
-	const tire = new THREE.CylinderGeometry(VAN.wheelR, VAN.wheelR, 0.22, 40, 1);
-	tire.rotateX(Math.PI / 2);
-	const rim = new THREE.TorusGeometry(0.22, 0.012, 8, 40);
-	for (const x of [VAN.rearAxle, VAN.rearAxle + VAN.wheelbase]) for (const z of [-0.88, 0.88]) {
-		const w = new THREE.Mesh(tire, new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.9 }));
-		w.position.set(x, VAN.wheelR, z); van.add(w);
-		const e = edges(tire, EDGE_DIM, 30); e.position.copy(w.position); van.add(e);
-		const r = new THREE.Mesh(rim, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6 }));
-		r.position.set(x, VAN.wheelR, z + Math.sign(z) * 0.115); van.add(r);
-	}
-})();
+van.add(buildVan("xray"));
 
 /* ================= devices ================= */
 const DEV = {};
