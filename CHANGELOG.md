@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- History 24H: older 15-minute VRM rows are drawn as a line instead of disappearing between 1-minute buckets
+
 ## v0.1.2
 - Navbar: removed the system subtitle and the Link, BMS and Calibration indicators; tabs are centered
 - Mobile: the header no longer wraps "MERKURY OS" onto two lines

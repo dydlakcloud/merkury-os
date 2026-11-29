@@ -37,11 +37,12 @@ const SERIES_POWER = [
 	{ key: "loadsW", name: "Loads", color: "#b0b0b0", dash: [4, 4] },
 ];
 let range = "24h", rows = [], hoverT = null;
-function bucket(data, key, t0, t1, n) {   // downsample to n points (mean per bucket), gaps stay gaps
+function bucket(data, key, t0, t1, n) {   // downsample to n points (mean per bucket); empty buckets are null
 	const out = new Array(n).fill(null), cnt = new Array(n).fill(0), span = (t1 - t0) / n;
 	for (const r of data) { const v = r[key]; if (v == null) continue; const i = Math.min(n - 1, Math.floor((r.ts - t0) / span)); out[i] = (out[i] || 0) + v; cnt[i]++; }
 	return out.map((s, i) => cnt[i] ? [t0 + (i + 0.5) * span, s / cnt[i]] : null);
 }
+const GAP = 20 * 60000;   // VRM backfill rows are 15 min apart; longer gaps mean no data
 function niceMax(v) { if (v <= 0) return 10; const p = Math.pow(10, Math.floor(Math.log10(v))), m = v / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p; }
 function draw(canvas, series, opts) {
 	const dpr = Math.min(devicePixelRatio, 2), W = canvas.clientWidth, H = canvas.clientHeight;
@@ -65,14 +66,15 @@ function draw(canvas, series, opts) {
 	}
 	for (const s of series) {   // lines (break at gaps)
 		c.strokeStyle = s.color; c.lineWidth = 1.6; c.setLineDash(s.dash || []); c.beginPath();
-		let pen = false;
-		for (const p of s.pts) { if (!p) { pen = false; continue; } const X = x(p[0]), Y = y(Math.max(opts.min, Math.min(opts.max, p[1]))); pen ? c.lineTo(X, Y) : c.moveTo(X, Y); pen = true; }
+		const pts = s.pts.filter(Boolean);   // empty buckets are fine; only a real gap in the data breaks the line
+		let prev = null;
+		for (const p of pts) { const X = x(p[0]), Y = y(Math.max(opts.min, Math.min(opts.max, p[1]))); prev && p[0] - prev[0] <= GAP ? c.lineTo(X, Y) : c.moveTo(X, Y); prev = p; }
 		c.stroke(); c.setLineDash([]);
 		if (s.fill) {   // fill each continuous run down to the axis
 			c.globalAlpha = 0.08; c.fillStyle = s.color;
 			let run = [];
 			const flush = () => { if (run.length > 1) { c.beginPath(); c.moveTo(x(run[0][0]), y(opts.min)); for (const p of run) c.lineTo(x(p[0]), y(Math.max(opts.min, Math.min(opts.max, p[1])))); c.lineTo(x(run[run.length - 1][0]), y(opts.min)); c.closePath(); c.fill(); } run = []; };
-			for (const p of s.pts) p ? run.push(p) : flush();
+			for (const p of pts) { if (run.length && p[0] - run[run.length - 1][0] > GAP) flush(); run.push(p); }
 			flush(); c.globalAlpha = 1;
 		}
 	}
@@ -94,7 +96,7 @@ function renderTip() {
 	const tip = $("chTip");
 	if (hoverT == null || !rows.length) { tip.style.display = "none"; return; }
 	let best = null; for (const r of rows) if (!best || Math.abs(r.ts - hoverT) < Math.abs(best.ts - hoverT)) best = r;
-	if (!best || Math.abs(best.ts - hoverT) > (range === "24h" ? 5 : 30) * 60000) { tip.style.display = "none"; return; }
+	if (!best || Math.abs(best.ts - hoverT) > (range === "24h" ? 10 : 30) * 60000) { tip.style.display = "none"; return; }
 	const f = v => v == null ? "—" : Math.round(v);
 	tip.textContent = `${new Date(best.ts).toLocaleString("pl-PL", { weekday: "short", hour: "2-digit", minute: "2-digit" })}  ·  SoC ${f(best.soc)}%  ·  Solar ${f(best.solarW)} W  ·  AC ${f(best.acW)} W  ·  DC-DC ${f(best.dcdcW)} W  ·  Loads ${f(best.loadsW)} W`;
 	tip.style.display = "block";
