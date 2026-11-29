@@ -22,7 +22,7 @@ No cloud, no extra hardware, no build step: a few static files served by Venus' 
 On the device, as `root`:
 
 ```bash
-curl -fsSL https://github.com/dawiddyd/merkury-os/releases/latest/download/install.sh | bash
+curl -fsSL https://github.com/dydlakcloud/merkury-os/releases/latest/download/install.sh | bash
 ```
 
 Then open **`http://<venus-ip>/merkury/`**.
@@ -30,7 +30,7 @@ Then open **`http://<venus-ip>/merkury/`**.
 Pin a specific release:
 
 ```bash
-curl -fsSL https://github.com/dawiddyd/merkury-os/releases/latest/download/install.sh | VERSION=v0.1.0 bash
+curl -fsSL https://github.com/dydlakcloud/merkury-os/releases/latest/download/install.sh | VERSION=v0.1.0 bash
 ```
 
 The installer survives firmware updates: everything lives in `/data/apps/merkury-os` and is re-registered at boot from `/data/rc.local`.

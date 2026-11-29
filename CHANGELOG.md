@@ -1,5 +1,8 @@
 # Changelog
 
+## v0.1.1
+- Project moved to the dydlakcloud organization: github.com/dydlakcloud/merkury-os (installer and docs updated)
+
 ## v0.1.0 — first public release
 - Overview dashboard: live energy flow, SoC ring, cells, tanks, calibration, event log
 - History charts (24 h / 7 days) recorded on the device every minute

@@ -1,10 +1,10 @@
 #!/bin/bash
 # Merkury OS installer / updater for Venus OS (Raspberry Pi or GX device), run as root:
-#   curl -fsSL https://github.com/dawiddyd/merkury-os/releases/latest/download/install.sh | bash
+#   curl -fsSL https://github.com/dydlakcloud/merkury-os/releases/latest/download/install.sh | bash
 # Pin a version:   ... | VERSION=v0.1.0 bash
 # Re-running updates the code; history and the 3D layout (data/) are kept.
 set -e
-REPO="dawiddyd/merkury-os"
+REPO="dydlakcloud/merkury-os"
 APP=/data/apps/merkury-os
 VERSION="${VERSION:-latest}"
 
