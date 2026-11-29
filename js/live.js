@@ -70,6 +70,14 @@ export function startLive({ onLink = () => {}, onFirstData = () => {} } = {}) {
 		clearInterval(keepTimer);
 		keepTimer = setInterval(() => mqtt.pub(`R/${portal}/keepalive`, '{"keepalive-options":["suppress-republish"]}'), 30000);
 	}
+	return {
+		// write a writable D-Bus path through Venus' MQTT bridge (W/<portal>/<svc>/<inst>/<path>)
+		write(svc, inst, path, value) {
+			if (!portal || mqtt.ws.readyState !== WebSocket.OPEN) return false;
+			mqtt.pub(`W/${portal}/${svc}/${inst}/${path}`, JSON.stringify({ value }));
+			return true;
+		},
+	};
 }
 
 /* ================= shared formatting ================= */

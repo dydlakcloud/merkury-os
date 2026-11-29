@@ -42,6 +42,21 @@ nav a:not(.on):hover { color: var(--fg); }
 .tag.idle .val { color: var(--faint); }
 .tag::after { content: ""; display: block; width: 1px; height: 12px; margin: 3px auto 0; background: var(--line2); }
 
+.editbtn { pointer-events: auto; background: none; border: 1px solid var(--line); color: var(--dim); font: 600 11.5px/1 inherit; letter-spacing: .24em; padding: 9px 14px; cursor: pointer; }
+.editbtn:hover, .editing .editbtn { color: #000; background: var(--fg); }
+#editor { position: fixed; top: 84px; left: 40px; z-index: 6; display: none; width: 310px; padding: 16px; border: 1px solid var(--line2); background: rgba(0,0,0,.88); backdrop-filter: blur(8px); }
+#editor .sel { font-size: 18px; margin: 6px 0 12px; }
+#editor .f6 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+#editor label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--dim); }
+#editor input { width: 100%; background: #000; color: var(--fg); border: 1px solid var(--line); padding: 5px 6px; font: 13px ui-monospace, Menlo, monospace; }
+#editor input:disabled { opacity: .35; }
+#editor .btns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; }
+#editor button { background: #000; color: var(--dim); border: 1px solid var(--line); padding: 8px 0; font: 600 11px/1 inherit; letter-spacing: .2em; cursor: pointer; }
+#editor button.on, #editor button:hover { color: #000; background: var(--fg); }
+#editor button.primary { color: var(--fg); border-color: var(--line2); }
+#editor .status { margin-top: 10px; font-size: 12px; color: var(--fg); min-height: 16px; }
+#editor .hint { margin-top: 6px; font-size: 11.5px; color: var(--dim); line-height: 1.45; }
+@media (max-width: 900px) { #editor { left: 12px; right: 12px; width: auto; top: auto; bottom: 12px; } .editing .hud { display: none; } }
 #coord { position: fixed; top: 84px; left: 40px; z-index: 6; display: none; padding: 8px 12px; border: 1px solid var(--line2); background: #000; font-size: 13px; }
 #boot { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; background: #000; transition: opacity .9s var(--ease); }
 #boot.gone { opacity: 0; pointer-events: none; }
@@ -62,10 +77,23 @@ nav a:not(.on):hover { color: var(--fg); }
 <header>
 	<div class="brand"><h1>POWER SYSTEM</h1></div>
 	<nav><a href="index.html">OVERVIEW</a><a class="on" href="van.html">VEHICLE</a></nav>
+	<button id="editBtn" class="editbtn">EDIT LAYOUT</button>
 	<div class="pill"><span class="dot" id="dLink"></span>LINK</div>
 </header>
 
 <div id="coord" class="mono"></div>
+<div id="editor">
+	<div class="label">Layout editor</div>
+	<div class="sel">Click a device</div>
+	<div class="f6">
+		<label>x<input data-f="x" type="number" step="0.01"></label><label>y<input data-f="y" type="number" step="0.01"></label><label>z<input data-f="z" type="number" step="0.01"></label>
+		<label>w<input data-f="w" type="number" step="0.01"></label><label>h<input data-f="h" type="number" step="0.01"></label><label>d<input data-f="d" type="number" step="0.01"></label>
+	</div>
+	<div class="btns"><button data-a="move" class="on">MOVE</button><button data-a="size">SIZE</button><button data-a="save" class="primary">SAVE</button></div>
+	<div class="btns"><button data-a="export">EXPORT</button><button data-a="reset">RESET</button><button data-a="done">DONE</button></div>
+	<div class="status"></div>
+	<div class="hint">Click a device, then drag the arrows (MOVE) or cubes (SIZE). Meters: x from rear bumper, y up from ground, z + right (sliding door) / − left.</div>
+</div>
 
 <section class="hud">
 	<div><div class="label">House battery</div><div class="v"><b id="hSoc">—</b><span class="unit">%</span></div><div class="s" id="hState">—</div><div class="socbar"><i id="hBar" style="width:0"></i></div></div>
@@ -79,6 +107,7 @@ nav a:not(.on):hover { color: var(--fg); }
 import * as THREE from "three";
 import { OrbitControls } from "./vendor/three/OrbitControls.js";
 import { CSS2DRenderer, CSS2DObject } from "./vendor/three/CSS2DRenderer.js";
+import { TransformControls } from "./vendor/three/TransformControls.js";
 import { get, insts, startLive, snapshot, CHG, FLUID } from "./js/live.js";
 import { buildVan, VAN } from "./js/vanmodel.js";
 
@@ -161,43 +190,52 @@ const EDGE_DIM = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: tru
 function edges(geom, mat = EDGE, angle = 20) { return new THREE.LineSegments(new THREE.EdgesGeometry(geom, angle), mat); }
 van.add(buildVan("xray"));
 
-/* ================= devices ================= */
-const DEV = {};
+/* ================= devices + tanks: movable items ================= */
+// Every item is a THREE.Group positioned at its centre (van frame). The saved layout only stores
+// { pos, size } per item id; everything else comes from LAYOUT defaults.
+const DEV = {}, TANKS = [];
+const ITEM_DEFAULTS = { ...LAYOUT.devices };
+LAYOUT.tanks.forEach(t => { ITEM_DEFAULTS[t.fluid === 1 ? "fresh" : t.fluid === 2 ? "waste" : "tank" + t.fluid] = { ...t, kind: "tank" }; });
+const ITEMS = {};   // id -> item
 function makeTag(name) {
 	const el = document.createElement("div"); el.className = "tag";
 	el.innerHTML = `<div class="n"></div><div class="val"></div>`;
 	el.querySelector(".n").textContent = name;
 	return { obj: new CSS2DObject(el), el, val: el.querySelector(".val") };
 }
-for (const [id, d] of Object.entries(LAYOUT.devices)) {
-	const g = new THREE.BoxGeometry(...d.size);
-	const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x1a1a1a, emissive: 0xffffff, emissiveIntensity: 0.0, transparent: true, opacity: 0.9 }));
-	mesh.position.set(...d.pos);
-	const outline = edges(g, EDGE, 1); outline.position.copy(mesh.position);
-	van.add(mesh, outline);
-	const tag = makeTag(d.name); tag.obj.position.set(d.pos[0], d.pos[1] + d.size[1] / 2 + 0.05, d.pos[2]); van.add(tag.obj);
-	DEV[id] = { ...d, mesh, tag };
-	if (d.kind === "panel") {   // solar cell grid on the panel
-		const pts = [], [w, , h] = d.size;
-		for (let i = 1; i < 6; i++) pts.push(V(-w / 2 + i * w / 6, 0.02, -h / 2), V(-w / 2 + i * w / 6, 0.02, h / 2));
-		for (let i = 1; i < 3; i++) pts.push(V(-w / 2, 0.02, -h / 2 + i * h / 3), V(w / 2, 0.02, -h / 2 + i * h / 3));
-		const cells = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), EDGE_DIM); cells.position.set(...d.pos); van.add(cells);
+function buildItem(id, d) {
+	const group = new THREE.Group(); group.position.set(...d.pos); group.userData.itemId = id;
+	const [w, h, dp] = d.size, g = new THREE.BoxGeometry(w, h, dp);
+	const isTank = d.kind === "tank";
+	const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x1a1a1a, emissive: 0xffffff, emissiveIntensity: 0, transparent: true, opacity: isTank ? 0.08 : d.kind === "battery" ? 0.35 : 0.9, depthWrite: !isTank }));
+	mesh.userData.itemId = id;
+	group.add(mesh, edges(g, isTank ? EDGE_DIM : EDGE, 1));
+	const item = { id, ...d, group, mesh };
+	if (d.kind === "panel") {   // solar cell grid
+		const pts = [];
+		for (let i = 1; i < 6; i++) pts.push(V(-w / 2 + i * w / 6, h / 2 + 0.002, -dp / 2), V(-w / 2 + i * w / 6, h / 2 + 0.002, dp / 2));
+		for (let i = 1; i < 3; i++) pts.push(V(-w / 2, h / 2 + 0.002, -dp / 2 + i * dp / 3), V(w / 2, h / 2 + 0.002, -dp / 2 + i * dp / 3));
+		group.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), EDGE_DIM));
 	}
-	if (d.kind === "battery") {   // inner fill = state of charge
-		const fill = new THREE.Mesh(new THREE.BoxGeometry(d.size[0] - 0.03, 1, d.size[2] - 0.03), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 }));
-		fill.position.set(d.pos[0], d.pos[1] - d.size[1] / 2, d.pos[2]); van.add(fill);
-		DEV[id].fill = fill;
-		mesh.material.opacity = 0.35;
+	if (d.kind === "battery" || isTank) {   // inner fill = state of charge / tank level (unit-height box scaled in y)
+		const fill = new THREE.Mesh(new THREE.BoxGeometry(w - 0.03, 1, dp - 0.03), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: isTank ? 0.35 : 0.85 }));
+		fill.position.y = -h / 2; group.add(fill); item.fill = fill;
 	}
+	item.tag = makeTag(d.name); item.tag.obj.position.set(0, h / 2 + 0.05, 0); group.add(item.tag.obj);
+	van.add(group);
+	return item;
 }
-const TANKS = LAYOUT.tanks.map(t => {
-	const g = new THREE.BoxGeometry(...t.size);
-	const box = edges(g, EDGE_DIM, 1); box.position.set(...t.pos); van.add(box);
-	const fill = new THREE.Mesh(new THREE.BoxGeometry(t.size[0] - 0.02, 1, t.size[2] - 0.02), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35 }));
-	fill.position.set(t.pos[0], t.pos[1] - t.size[1] / 2, t.pos[2]); van.add(fill);
-	const tag = makeTag(t.name); tag.obj.position.set(t.pos[0], t.pos[1] + t.size[1] / 2 + 0.05, t.pos[2]); van.add(tag.obj);
-	return { ...t, fill, tag };
-});
+function placeItems(layout = {}) {   // (re)build all items from defaults + saved overrides
+	for (const it of Object.values(ITEMS)) { it.group.traverse(o => o.isCSS2DObject && o.element.remove()); van.remove(it.group); }
+	for (const k of Object.keys(DEV)) delete DEV[k]; TANKS.length = 0;
+	for (const [id, def] of Object.entries(ITEM_DEFAULTS)) {
+		const o = layout[id] || {};
+		ITEMS[id] = buildItem(id, { ...def, pos: o.pos || def.pos, size: o.size || def.size });
+		if (def.kind === "tank") TANKS.push(ITEMS[id]); else DEV[id] = ITEMS[id];
+	}
+	rebuildCables();
+}
+const currentLayout = () => Object.fromEntries(Object.values(ITEMS).map(it => [it.id, { pos: it.group.position.toArray().map(v => +v.toFixed(3)), size: it.size.map(v => +v.toFixed(3)) }]));
 
 /* ================= cables + flowing particles ================= */
 const halo = (() => {   // soft additive glow sprite
@@ -207,45 +245,121 @@ const halo = (() => {   // soft additive glow sprite
 	x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
 	return new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
 })();
-const CABLES = LAYOUT.cables.map(c => {
-	const a = V(...DEV[c.from].pos), b = V(...DEV[c.to].pos);
-	const pts = c.route ? c.route.map(p => V(...p)) : c.y != null ? [a, V(a.x, c.y, a.z), V(b.x, c.y, b.z), b] : [a, V(a.x, b.y, a.z), b];
-	const path = new THREE.CurvePath();
-	for (let i = 1; i < pts.length; i++) path.add(new THREE.LineCurve3(pts[i - 1], pts[i]));
-	const geo = new THREE.BufferGeometry().setFromPoints(pts);
-	const mat = new THREE.LineBasicMaterial({ color: c.ac ? 0xffd28a : 0xffffff, transparent: true, opacity: 0.18 });
-	const line = new THREE.Line(geo, mat); van.add(line);
-	const n = Math.max(4, Math.round(path.getLength() * 3));
-	const dots = Array.from({ length: n }, (_, i) => {
-		const s = new THREE.Sprite(halo.clone()); s.scale.setScalar(0.09);
-		if (c.ac) s.material.color.set(0xffd28a);
-		van.add(s); return { s, t: i / n };
-	});
-	return { ...c, path, mat, dots };
-});
-
-/* ================= edit mode: click the van to read coordinates ================= */
-if (new URLSearchParams(location.search).has("edit")) {
-	const ray = new THREE.Raycaster(), coord = document.getElementById("coord");
-	coord.style.display = "block"; coord.textContent = "Click the model to read x / y / z";
-	renderer.domElement.addEventListener("click", e => {
-		const r = renderer.domElement.getBoundingClientRect();
-		ray.setFromCamera({ x: (e.clientX - r.left) / r.width * 2 - 1, y: -(e.clientY - r.top) / r.height * 2 + 1 }, camera);
-		const hit = ray.intersectObjects(van.children.filter(o => o.isMesh), false)[0];
-		if (!hit) return;
-		const p = van.worldToLocal(hit.point.clone());
-		coord.textContent = `x ${p.x.toFixed(2)}  y ${p.y.toFixed(2)}  z ${p.z.toFixed(2)}   (x from rear, z + = right side)`;
-		console.log("van point", p.x.toFixed(2), p.y.toFixed(2), p.z.toFixed(2));
+let CABLES = [];
+const cableGroup = new THREE.Group(); van.add(cableGroup);
+function rebuildCables() {
+	cableGroup.clear();
+	CABLES = LAYOUT.cables.filter(c => ITEMS[c.from] && ITEMS[c.to]).map(c => {
+		const a = ITEMS[c.from].group.position.clone(), b = ITEMS[c.to].group.position.clone();
+		const pts = c.route ? c.route.map(p => V(...p)) : c.y != null ? [a, V(a.x, c.y, a.z), V(b.x, c.y, b.z), b] : [a, V(a.x, b.y, a.z), b];
+		const path = new THREE.CurvePath();
+		for (let i = 1; i < pts.length; i++) if (pts[i].distanceTo(pts[i - 1]) > 1e-4) path.add(new THREE.LineCurve3(pts[i - 1], pts[i]));
+		const mat = new THREE.LineBasicMaterial({ color: c.ac ? 0xffd28a : 0xffffff, transparent: true, opacity: 0.18 });
+		cableGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), mat));
+		const n = Math.max(4, Math.round(path.getLength() * 3));
+		const dots = Array.from({ length: n }, (_, i) => {
+			const s = new THREE.Sprite(halo.clone()); s.scale.setScalar(0.09);
+			if (c.ac) s.material.color.set(0xffd28a);
+			cableGroup.add(s); return { s, t: i / n };
+		});
+		return { ...c, path, mat, dots };
 	});
 }
+placeItems();
+
+/* ================= layout editor (drag devices, resize, save to the Pi) ================= */
+const editor = (() => {
+	const tc = new TransformControls(camera, renderer.domElement);
+	tc.setTranslationSnap(0.01); tc.setScaleSnap(0.01); tc.setSize(0.8);
+	scene.add(tc);
+	tc.visible = false; tc.enabled = false;
+	let on = false, sel = null, dirty = false, pending = false;
+	const panel = document.getElementById("editor"), $e = s => panel.querySelector(s);
+	const fields = ["x", "y", "z", "w", "h", "d"].map(k => $e(`[data-f=${k}]`));
+	const status = t => $e(".status").textContent = t;
+	function showSel() {
+		$e(".sel").textContent = sel ? sel.name : "Click a device";
+		const p = sel ? sel.group.position.toArray() : [], s = sel ? sel.size : [];
+		[...p, ...s].forEach((v, i) => { if (document.activeElement !== fields[i]) fields[i].value = v.toFixed(2); });
+		fields.forEach(f => f.disabled = !sel);
+	}
+	function select(id) {
+		sel = id ? ITEMS[id] : null;
+		if (sel) tc.attach(sel.group); else tc.detach();
+		tc.visible = on && !!sel;
+		showSel();
+	}
+	function changed() { dirty = true; status("unsaved changes"); if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; rebuildCables(); showSel(); }); } }
+	tc.addEventListener("dragging-changed", e => { controls.enabled = !e.value; });
+	tc.addEventListener("objectChange", () => {
+		if (!sel) return;
+		if (tc.mode === "scale") {   // bake scale into size, keep group unscaled
+			const sc = sel.group.scale; sel.size = sel.size.map((v, i) => Math.max(0.02, v * [sc.x, sc.y, sc.z][i]));
+		}
+		changed();
+	});
+	tc.addEventListener("mouseUp", () => {   // after a resize, rebuild the item at its new size
+		if (tc.mode !== "scale" || !sel) return;
+		const id = sel.id, keep = currentLayout(); placeItems(keep); select(id); applyEdit(true);
+	});
+	// click (not drag) on a device selects it
+	let down = null; const ray = new THREE.Raycaster();
+	renderer.domElement.addEventListener("pointerdown", e => down = [e.clientX, e.clientY]);
+	renderer.domElement.addEventListener("pointerup", e => {
+		if (!on || !down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5 || tc.dragging) return;
+		const r = renderer.domElement.getBoundingClientRect();
+		camera.updateMatrixWorld(); van.updateMatrixWorld(true);
+		ray.setFromCamera({ x: (e.clientX - r.left) / r.width * 2 - 1, y: -(e.clientY - r.top) / r.height * 2 + 1 }, camera);
+		const hit = ray.intersectObjects(Object.values(ITEMS).map(it => it.mesh), false)[0];
+		if (hit) select(hit.object.userData.itemId);
+	});
+	fields.forEach((f, i) => f.addEventListener("change", () => {
+		if (!sel) return; const v = parseFloat(f.value); if (isNaN(v)) return;
+		if (i < 3) { sel.group.position.setComponent(i, v); changed(); }
+		else { sel.size[i - 3] = Math.max(0.02, v); const id = sel.id; placeItems(currentLayout()); select(id); changed(); }
+	}));
+	$e("[data-a=move]").onclick = () => { tc.setMode("translate"); $e("[data-a=move]").classList.add("on"); $e("[data-a=size]").classList.remove("on"); };
+	$e("[data-a=size]").onclick = () => { tc.setMode("scale"); $e("[data-a=size]").classList.add("on"); $e("[data-a=move]").classList.remove("on"); };
+	$e("[data-a=save]").onclick = () => {
+		const json = JSON.stringify(currentLayout());
+		if (!live.write("bmswatchdog", "0", "Ui/Layout", json)) { status("not connected — not saved"); return; }
+		status("saving…"); lastSaved = json;
+	};
+	$e("[data-a=reset]").onclick = () => { if (!confirm("Reset all positions to defaults?")) return; placeItems({}); select(null); changed(); };
+	$e("[data-a=export]").onclick = async () => {
+		const json = JSON.stringify(currentLayout(), null, 1);
+		try { await navigator.clipboard.writeText(json); status("layout copied to clipboard"); } catch { prompt("Copy layout JSON:", json); }
+	};
+	$e("[data-a=done]").onclick = () => toggle(false);
+	function applyEdit(keepSel) { if (!keepSel) select(null); }
+	function toggle(v = !on) {
+		on = v; panel.style.display = on ? "block" : "none"; tc.enabled = on; tc.visible = on && !!sel;
+		controls.autoRotate = false; if (!on) select(null); document.body.classList.toggle("editing", on);
+	}
+	let lastSaved = null;
+	return {
+		toggle,
+		get dirty() { return dirty; },
+		// a layout arrived from the Pi
+		remote(json) {
+			if (json === lastSaved) { dirty = false; status("saved on the Pi ✓"); lastSaved = null; return; }
+			if (on && dirty) return;   // don't clobber unsaved edits
+			try { const id = sel?.id; placeItems(JSON.parse(json)); if (id) select(id); status("loaded from the Pi"); } catch { /* ignore malformed */ }
+		},
+	};
+})();
+document.getElementById("editBtn").onclick = () => editor.toggle();
+if (new URLSearchParams(location.search).has("edit")) { editor.toggle(true); window.__van = { ITEMS, camera, van, renderer, THREE, editor }; }
 
 /* ================= live data ================= */
 const $ = id => document.getElementById(id);
 let S = snapshot();
-startLive({
+const live = startLive({
 	onLink: ok => $("dLink").className = "dot" + (ok ? " ok" : ""),
 	onFirstData: () => $("boot").classList.add("gone"),
 });
+let lastLayout = null;   // saved layout published by monitor.py (bmswatchdog/0/Ui/Layout)
+setInterval(() => { const j = get("bmswatchdog", "0", "Ui/Layout"); if (j && j !== lastLayout) { lastLayout = j; editor.remote(j); } }, 500);
 const W = n => Math.round(Math.abs(n || 0));
 function render() {
 	S = snapshot();
