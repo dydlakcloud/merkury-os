@@ -44,9 +44,6 @@ body::before {
 header { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding-bottom: 22px; border-bottom: 1px solid var(--line); }
 .brand { display: flex; align-items: baseline; gap: 18px; }
 .brand h1 { font-size: 16px; font-weight: 700; letter-spacing: .42em; }
-.brand .sub { font-size: 11.5px; font-weight: 500; letter-spacing: .24em; color: var(--dim); text-transform: uppercase; }
-.pills { display: flex; gap: 22px; }
-.pill { display: flex; align-items: center; gap: 8px; font-size: 11.5px; font-weight: 600; letter-spacing: .22em; text-transform: uppercase; color: var(--dim); }
 .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); transition: background .4s; }
 .dot.ok { background: var(--fg); box-shadow: 0 0 10px rgba(255,255,255,.7); animation: breathe 2.4s ease-in-out infinite; }
 .dot.bad { background: var(--bad); box-shadow: 0 0 10px var(--bad); }
@@ -54,7 +51,8 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .views a { color: var(--dim); text-decoration: none; font-size: 11.5px; font-weight: 600; letter-spacing: .24em; padding: 8px 16px; transition: color .3s, background .3s; }
 .views a.on { color: #000; background: var(--fg); }
 .views a:not(.on):hover { color: var(--fg); }
-.clock { font-size: 13px; letter-spacing: .12em; color: var(--fg); }
+.clock { font-size: 13px; letter-spacing: .12em; color: var(--fg); flex: 1; text-align: right; }
+.brand { flex: 1; }
 @keyframes breathe { 50% { opacity: .35; } }
 
 /* ---------- stage: sources -> battery -> loads ---------- */
@@ -160,7 +158,6 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 	.panels3 { grid-template-columns: 1fr; }
 	.wrap { padding: 20px 16px 36px; }
 	header { flex-wrap: wrap; }
-	.pills { order: 3; width: 100%; flex-wrap: wrap; gap: 14px; }
 	.stage { grid-template-columns: 1fr; gap: 18px; padding: 26px 0; min-height: 0; }
 	#flow { display: none; }
 	.hero { order: -1; margin-bottom: 8px; }
@@ -174,7 +171,6 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 	.panels { grid-template-columns: 1fr; }
 	.readout { grid-template-columns: repeat(2, auto); }
 	.brand h1 { white-space: nowrap; }
-	.brand .sub { display: none; }
 }
 </style>
 </head>
@@ -183,13 +179,8 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 
 <div class="wrap">
 	<header class="rise" style="animation-delay:.05s">
-		<div class="brand"><h1>MERKURY OS</h1><span class="sub" id="sysSub">Venus OS</span></div>
+		<div class="brand"><h1>MERKURY OS</h1></div>
 		<nav class="views"><a class="on" href="index.html">OVERVIEW</a><a href="van.html">VEHICLE</a></nav>
-		<div class="pills">
-			<div class="pill"><span class="dot" id="dLink"></span>Link</div>
-			<div class="pill"><span class="dot" id="dBms"></span><span id="tBms">BMS</span></div>
-			<div class="pill"><span class="dot" id="dCal"></span><span id="tCal">Calibration</span></div>
-		</div>
 		<div class="clock mono" id="clock">--:--:--</div>
 	</header>
 
@@ -313,10 +304,9 @@ import { initInsights } from "./js/insights.js?v=6";
 
 /* ================= helpers ================= */
 const $ = id => document.getElementById(id);
-const setDot = (id, ok, warn) => { const d = $(id); d.className = "dot" + (ok ? " ok" : warn ? " bad" : ""); };
 const text = (id, t, cls) => { const e = $(id); if (e.textContent !== t) e.textContent = t; e.className = (e.className.replace(/\b(warn|bad)\b/g, "").trim() + (cls ? " " + cls : "")).trim(); };
 
-startLive({ onLink: ok => setDot("dLink", ok), onFirstData: () => $("boot").classList.add("gone") });
+startLive({ onFirstData: () => $("boot").classList.add("gone") });
 initInsights();
 
 /* tweened numbers: every <b data-k> eases toward its target */
@@ -446,9 +436,6 @@ function render() {
 		text("eMode", (get("battery", bms, "Info/ChargeMode") || "—").split("│")[0].trim());
 	}
 
-	// system class from battery voltage (12 / 24 / 48 V)
-	const vb = targets.v; if (vb) text("sysSub", `${vb < 18 ? 12 : vb < 36 ? 24 : 48} V system · Venus OS`);
-
 	// calibration + watchdog
 	const wd = p => get("merkury", "0", p);
 	const sync = wd("Calibration/LastSync"), m = sync && sync.match(/^(\S+ \S{5})\S* synced 100% \(from (.+?)%\)/);
@@ -458,15 +445,10 @@ function render() {
 	text("cNext", nx ? (NEXT[nx] || localTs(nx)) : "—");
 	const armed = wd("Calibration/Armed") === 1;
 	text("cArmed", !hasCal ? "—" : armed ? "running" : "waiting for 100%");
-	setDot("dCal", armed);
-	text("tCal", armed ? "Capacity test" : "Calibration");
 	const cap = wd("Calibration/MeasuredCapacity");
 	text("cCap", cap != null ? `${cap.toFixed(0)} Ah` : hasCal ? "pending" : "—");
 	const bmvSoc = bmv != null ? get("battery", bmv, "Soc") : null;
 	text("cMon", `${soc ?? "—"}% / ${bmvSoc != null ? bmvSoc.toFixed(0) : "—"}%`, bmvSoc != null && soc != null && Math.abs(bmvSoc - soc) > 10 ? "warn" : "");
-	const down = wd("Watchdog/DownSince");
-	setDot("dBms", !down && bms != null, !!down);
-	text("tBms", down ? "BMS lost" : "BMS");
 	const ev = (wd("Watchdog/Events") || "").split("\n").filter(Boolean).slice(0, 8).map(localTs), ol = $("events");
 	const html = ev.map(l => `<li></li>`).join("");
 	if (ol.children.length !== ev.length) ol.innerHTML = html;

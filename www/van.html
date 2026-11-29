@@ -18,12 +18,14 @@ body { font: 400 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, 
 
 header { position: fixed; top: 0; left: 0; right: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 24px 40px; background: linear-gradient(#000 30%, transparent); pointer-events: none; }
 header > * { pointer-events: auto; }
+header > .brand, header > span { flex: 1; }
+header > span { text-align: right; pointer-events: none; }
+header button { pointer-events: auto; }
 .brand h1 { font-size: 16px; font-weight: 700; letter-spacing: .42em; }
 nav { display: flex; gap: 2px; border: 1px solid var(--line); }
 nav a { color: var(--dim); text-decoration: none; font-size: 11.5px; font-weight: 600; letter-spacing: .24em; padding: 8px 16px; transition: color .3s, background .3s; }
 nav a.on { color: #000; background: var(--fg); }
 nav a:not(.on):hover { color: var(--fg); }
-.pill { display: flex; align-items: center; gap: 8px; font-size: 11.5px; font-weight: 600; letter-spacing: .22em; color: var(--dim); }
 .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); }
 .dot.ok { background: var(--fg); box-shadow: 0 0 10px rgba(255,255,255,.7); }
 
@@ -67,7 +69,6 @@ nav a:not(.on):hover { color: var(--fg); }
 
 @media (max-width: 900px) {
 	header { padding: 16px; flex-wrap: wrap; }
-	.pill { display: none; }
 	.hud { left: 12px; right: 12px; bottom: 12px; grid-template-columns: 1fr 1fr; }
 	.hud > div:first-child { grid-column: 1 / -1; }
 	.hud .v { font-size: 24px; }
@@ -82,7 +83,6 @@ nav a:not(.on):hover { color: var(--fg); }
 	<div class="brand"><h1>MERKURY OS</h1></div>
 	<nav><a href="index.html">OVERVIEW</a><a class="on" href="van.html">VEHICLE</a></nav>
 	<span><button id="labelsBtn" class="editbtn" title="Show all labels">LABELS</button> <button id="editBtn" class="editbtn">EDIT LAYOUT</button></span>
-	<div class="pill"><span class="dot" id="dLink"></span>LINK</div>
 </header>
 
 <div id="coord" class="mono"></div>
@@ -420,7 +420,6 @@ if (new URLSearchParams(location.search).has("edit")) { editor.toggle(true); win
 const $ = id => document.getElementById(id);
 let S = snapshot();
 const live = startLive({
-	onLink: ok => $("dLink").className = "dot" + (ok ? " ok" : ""),
 	onFirstData: () => $("boot").classList.add("gone"),
 });
 let lastLayout = null;   // saved layout published by the Merkury service (merkury/0/Ui/Layout)

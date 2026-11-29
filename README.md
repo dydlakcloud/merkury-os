@@ -72,7 +72,7 @@ bash /data/apps/merkury-os/scripts/uninstall.sh --purge    # removes everything
 
 If you run [dbus-serialbattery](https://github.com/mr-manuel/venus-os_dbus-serialbattery), the calibration panel shows its SoC reset schedule (`SOC_RESET_AFTER_DAYS`).
 
-If a BMS watchdog writes `events.log`, `capacity.log`, `down_since` and `cap_synced` into `/data/apps/bms-watchdog/state` (or the directory in `MERKURY_WATCHDOG_STATE`), the UI shows the event log, BMS link status and capacity test results.
+If a BMS watchdog writes `events.log`, `capacity.log`, `down_since` and `cap_synced` into `/data/apps/bms-watchdog/state` (or the directory in `MERKURY_WATCHDOG_STATE`), the UI shows the event log and capacity test results.
 
 Without them, those fields show `—`.
 
