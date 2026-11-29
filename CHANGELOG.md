@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.1.2
 - Navbar: removed the system subtitle and the Link, BMS and Calibration indicators; tabs are centered
 - Mobile: the header no longer wraps "MERKURY OS" onto two lines
 - README rewritten, with screenshots
